@@ -5,6 +5,7 @@ import { dayBefore, encoded, isFund, isShare, pageOf, percent, PERIODS } from '.
 import { dayText, formatDay, formatMove, formatNumber, formatPrice, formatSigned, formatWhen, NONE } from '../format.js';
 import { liveHoldings, lossesToUse, mixOf, rebalance, sum, totalsOf } from '../portfolioMath.js';
 import { AddOwn } from '../parts/AddOwn.jsx';
+import { Contracts } from '../parts/Contracts.jsx';
 import { Inbox } from '../parts/Inbox.jsx';
 import { ImportFile } from '../parts/ImportFile.jsx';
 import { TradeForm, TRADE_KINDS } from '../parts/TradeForm.jsx';
@@ -172,7 +173,7 @@ function Plan({ data }) {
     <Box title="Now against target"><Mix rows={mix} /><p className="ms-source">The bar is what you have, the line is your target. Change a holding&apos;s group by picking it under Holdings.</p></Box></div>;
 }
 
-const VIEWS = { holdings: Holdings, trades: Trades, own: AddOwn, inbox: Inbox, returns: Returns, tax: Tax, plan: Plan };
+const VIEWS = { holdings: Holdings, trades: Trades, own: AddOwn, inbox: Inbox, contracts: Contracts, returns: Returns, tax: Tax, plan: Plan };
 export default function Portfolio({ sub, item }) {
   const { go } = useMarketB(), [kept, save] = useDoc('view', 'portfolio', FIRST), [doing, setDoing] = useState(() => (item === 'import' ? { what: 'import' } : null)), view = { ...FIRST, ...kept }, state = usePortfolio(view.account), data = state.data, account = view.account || null, View = VIEWS[sub] ?? Holdings, accounts = data?.accounts ?? [];
   const keep = patch => save({ ...view, ...patch }), act = (what, start) => setDoing({ what, start }), close = () => { setDoing(null); if (item === 'import') go({ tab: 'portfolio', sub: 'holdings' }); };
