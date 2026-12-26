@@ -58,14 +58,23 @@ export function createBook({ storage, key, now = Date.now, fetchImpl }) {
   storage.onOther?.(load); key.onChange?.(tell); return book;
 }
 
-/** This browser's own database. */
-export function browserStorage(name = 'market-web-book') {
+/**
+ * This browser's own database. It writes a moment later, and a page that is closed at once would lose a new entry.
+ * So an entry of this device is first written to the browser's small store, which is done before the page shows it.
+ */
+export function browserStorage(name = 'market-web-book', quick = globalThis.localStorage) {
+  const PENDING = 'newsapp.market-book-pending.v1', pending = () => { try { const kept = JSON.parse(quick?.getItem(PENDING) ?? '{}'); return kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {}; } catch { return {}; } };
+  const setPending = rows => { try { if (Object.keys(rows).length) quick.setItem(PENDING, JSON.stringify(rows)); else quick.removeItem(PENDING); return true; } catch { return false; } };
   let opening = null; const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(name);
   const open = () => (opening ??= new Promise((resolve, reject) => { const ask = indexedDB.open(name, 1); ask.onupgradeneeded = () => { ask.result.createObjectStore('rows', { keyPath: 'id' }); ask.result.createObjectStore('notes'); }; ask.onsuccess = () => resolve(ask.result); ask.onerror = () => reject(ask.error); ask.onblocked = () => reject(new Error('blocked')); }));
   const work = async (mode, task) => { const base = await open(); return new Promise((resolve, reject) => { const turn = base.transaction(['rows', 'notes'], mode), out = task(turn); turn.oncomplete = () => resolve(out); turn.onerror = turn.onabort = () => reject(turn.error); }); };
   return {
-    async load() { const [rows, notes] = await work('readonly', turn => [turn.objectStore('rows').getAll(), turn.objectStore('notes').get('all')]); return { rows: rows.result, notes: notes.result }; },
-    async putRows(list) { await work('readwrite', turn => { const store = turn.objectStore('rows'); for (const row of list) store.put(row); }); channel?.postMessage('rows'); },
+    async load() { const [rows, notes] = await work('readonly', turn => [turn.objectStore('rows').getAll(), turn.objectStore('notes').get('all')]); const left = Object.values(pending()); if (left.length) this.putRows(left).catch(() => {}); return { rows: [...rows.result, ...left], notes: notes.result }; },
+    async putRows(list) {
+      const own = list.filter(row => !row.sent); if (own.length) setPending({ ...pending(), ...Object.fromEntries(own.map(row => [row.id, row])) });
+      await work('readwrite', turn => { const store = turn.objectStore('rows'); for (const row of list) store.put(row); });
+      const left = pending(); for (const row of list) delete left[row.id]; setPending(left); channel?.postMessage('rows');
+    },
     async putNotes(notes) { await work('readwrite', turn => { turn.objectStore('notes').put(notes, 'all'); }); },
     onOther(listener) { if (channel) channel.onmessage = () => listener(); },
   };
