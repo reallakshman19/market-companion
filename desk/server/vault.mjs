@@ -63,7 +63,7 @@ export function createGoogleKey({ folder, port, now = Date.now, fetchImpl = fetc
   return self;
 }
 
-export function createVault({ store, clock, symbols, key, portfolio, live, docId, ranking = () => null, fetchImpl = fetch, log: say = () => {} }) {
+export function createVault({ store, clock, symbols, key, portfolio, live, docId, ranking = () => null, answers = () => null, fetchImpl = fetch, log: say = () => {} }) {
   const google = createGoogle({ token: key.token, fetchImpl });
   // ---- this PC's copy of the log ----
   const parse = row => ({ ...JSON.parse(row.json), sent: Boolean(row.sent) }), all = () => store.all('SELECT json,sent FROM book_log').map(parse);
@@ -136,6 +136,8 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
     const own = ranking(); if (!own) return; const facts = await sync.facts(), mine = own.unsent(), there = new Set((facts ?? []).map(row => String(row.id))), out = mine.filter(row => !there.has(row.id));
     if (out.length) await google.append(id, 'facts', out); own.sent(mine.map(row => row.id)); if (facts) own.takeFacts([...facts, ...out]);
     const rows = own.sheetRows(), text = id + JSON.stringify(rows); if (rows && text !== ranked) { await google.replace(id, 'ranking', rows); ranked = text; }
+    const kept = answers(), told = kept && await sync.answers(); if (!told) return;
+    const have = new Set(told.map(row => String(row.id))), fresh = kept.unsent(); if (fresh.some(row => !have.has(row.id))) await google.append(id, 'answers', fresh.filter(row => !have.has(row.id))); kept.sent(fresh.map(row => row.id)); await kept.take([...told, ...fresh.filter(row => !have.has(row.id))], { whole: true });
   }
   async function show(id) {
     const rows = portfolioRows(), text = JSON.stringify(rows.map(({ day: _, ...row }) => row)); if (id + text === shown || (clock.now() - shownAt < 5 * 60_000 && shown.startsWith(id) && JSON.parse(shown.slice(id.length)).length === rows.length)) return;

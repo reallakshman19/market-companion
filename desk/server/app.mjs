@@ -22,6 +22,7 @@ import { createPast } from './past.mjs';
 import { createPhone } from './phone.mjs';
 import { createPortfolio, docId } from './portfolio.mjs';
 import { createAnnouncements } from './announcements.mjs';
+import { createAnswers } from './answers.mjs';
 import { createArchive } from './archive.mjs';
 import { createContracts } from './contracts.mjs';
 import { createRanking } from './ranking.mjs';
@@ -67,9 +68,10 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
   /** With nothing but price bars, the industries of the sector map are asked for too. */
   const board = createBoard({ clock, store, live, symbols, upstox, nse, history, tokens, extras: () => ['BSE_INDEX|SENSEX', ...SECTORS.map(name => symbols.indexByName(name)?.key).filter(Boolean)], log });
   const contracts = createContracts({ store, clock, live }), portfolio = createPortfolio({ store, clock, symbols, live, history, funds, fundBook, companies, contracts, onBook: () => vault?.changed(), log });
-  const vault = googleKey && createVault({ store, clock, symbols, key: googleKey, portfolio, live, docId, ranking: () => ranking, fetchImpl, log });
+  const vault = googleKey && createVault({ store, clock, symbols, key: googleKey, portfolio, live, docId, ranking: () => ranking, answers: () => answers, fetchImpl, log });
   const archive = createArchive({ store, clock, health, fetchImpl }), announcements = createAnnouncements({ store, clock, symbols, health, fetchImpl });
   const ranking = createRanking({ store, clock, live, symbols, history, companies, portfolio, fundBook, archive, announcements, onChange: () => vault?.nudge(), log });
+  const answers = createAnswers({ store, clock, live, symbols, ranking, onChange: () => vault?.nudge(), log });
   const kite = vault && createKite({ folder: paths.secrets, port: googleKey.port, clock, symbols, portfolio, vault, live, fetchImpl });
   const mail = vault && createMail({ folder: paths.secrets, key: googleKey.another({ name: 'gmail', scope: MAIL_SCOPE, unticked: 'The box for reading Gmail was not ticked. Sign in again and tick it' }), clock, store, vault, live, fetchImpl, log });
   const scans = createScans({ store, clock, live, symbols, board, history, ratios: companies.figures, mine: portfolio.keys });
@@ -310,7 +312,7 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
   }
 
   const app = {
-    store, clock, health, upstox, nse, live, symbols, history, board, scans, alerts, phone, past, options, funds, fundBook, companies, portfolio, contracts, vault, kite, mail, ranking, archive, announcements, googleKey, exports, shared, newer, world, jobs, tokens, paths, log,
+    store, clock, health, upstox, nse, live, symbols, history, board, scans, alerts, phone, past, options, funds, fundBook, companies, portfolio, contracts, vault, kite, mail, ranking, answers, archive, announcements, googleKey, exports, shared, newer, world, jobs, tokens, paths, log,
     keepLists, knowNames, runBoard, backup, clean, fill,
     start() {
       live.start(); world.start(); jobs.start(); vault?.start(); mail?.start();
