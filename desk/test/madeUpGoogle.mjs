@@ -10,7 +10,7 @@ export function madeUpGoogle() {
   const trim = row => { const out = [...row]; while (out.length && (out.at(-1) === '' || out.at(-1) === undefined)) out.pop(); return out; };
   const linesOf = tab => { const out = tab.cells.map(row => trim(row ?? [])); while (out.length && !out.at(-1).length) out.pop(); return out; };
   const read = (file, range) => { const at = place(range), tab = file.tabs.find(item => item.title === at.title); if (!tab) return null; return linesOf(tab).slice(at.line - 1); };
-  function put(file, range, rows) { const at = place(range), tab = file.tabs.find(item => item.title === at.title); rows.forEach((row, index) => { const line = tab.cells[at.line - 1 + index] ??= []; row.forEach((value, offset) => { line[at.from + offset] = value; }); }); }
+  function put(file, range, rows) { const at = place(range), tab = file.tabs.find(item => item.title === at.title); rows.forEach((row, index) => { const line = tab.cells[at.line - 1 + index] ??= []; tab.size = Math.max(tab.size, at.line + index); row.forEach((value, offset) => { line[at.from + offset] = value; }); }); }
 
   async function fetchImpl(address, { method = 'GET', headers = {}, body } = {}) {
     const url = new URL(address); asked.push(`${method} ${url.host}${decodeURIComponent(url.pathname)}`);
@@ -32,14 +32,14 @@ export function madeUpGoogle() {
     if (headers.Authorization !== 'Bearer ' + ACCESS) return json({ error: { message: 'Invalid Credentials' } }, 401);
     const sent = body ? JSON.parse(body) : null, lose = () => { if (loseNext > 0 && method !== 'GET') { loseNext -= 1; throw new TypeError('the answer was lost'); } };
     if (url.host === 'www.googleapis.com' && url.pathname === '/drive/v3/files') {
-      if (method === 'POST') { const file = { id: 'sheet' + (files.length + 1), name: sent.name, appProperties: sent.appProperties, tabs: [{ id: 0, title: 'Sheet1', cells: [] }] }; files.push(file); lose(); return json({ id: file.id }); }
+      if (method === 'POST') { const file = { id: 'sheet' + (files.length + 1), name: sent.name, appProperties: sent.appProperties, tabs: [{ id: 0, title: 'Sheet1', cells: [], size: 1000 }] }; files.push(file); lose(); return json({ id: file.id }); }
       return json({ files: files.filter(file => !file.trashed && file.appProperties?.marketVault === '1').map(({ id, name }) => ({ id, name })) });
     }
     const [, id, , rest] = /^\/v4\/spreadsheets\/([^/:]+)((?:\/|:)(.*))?$/.exec(url.pathname) ?? [], file = sheetOf(id); if (!file) return json({ error: { message: 'Requested entity was not found.' } }, 404);
     if (!rest) return json({ sheets: file.tabs.map((tab, index) => ({ properties: { sheetId: tab.id, title: tab.title, index } })) });
     if (rest === 'batchUpdate') {
       for (const request of sent.requests) {
-        if (request.addSheet) { const { sheetId, title } = request.addSheet.properties; if (file.tabs.some(tab => tab.title === title || tab.id === sheetId)) return json({ error: { message: 'exists' } }, 400); file.tabs.push({ id: sheetId, title, cells: [] }); }
+        if (request.addSheet) { const { sheetId, title, gridProperties } = request.addSheet.properties; if (file.tabs.some(tab => tab.title === title || tab.id === sheetId)) return json({ error: { message: 'exists' } }, 400); file.tabs.push({ id: sheetId, title, cells: [], size: gridProperties?.rowCount ?? 1000 }); }
         if (request.updateSheetProperties) file.tabs.find(tab => tab.id === request.updateSheetProperties.properties.sheetId).title = request.updateSheetProperties.properties.title;
       }
       return json({});
@@ -47,9 +47,11 @@ export function madeUpGoogle() {
     if (rest === 'values:batchUpdate') { for (const part of sent.data) put(file, part.range, part.values); return json({}); }
     if (rest === 'values:batchGet') return json({ valueRanges: url.searchParams.getAll('ranges').map(range => ({ range, values: read(file, range) ?? [] })) });
     const [, range, verb] = /^values\/(.*?)(?::(append|clear))?$/.exec(decodeURIComponent(rest)), at = place(range), tab = file.tabs.find(item => item.title === at.title); if (!tab) return json({ error: { message: 'Unable to parse range' } }, 400);
+    // As the real one does: a tab grows with what is written, but a look or a clean-up below its last line is refused.
+    if ((method === 'GET' || verb === 'clear') && at.line > tab.size) return json({ error: { message: `Range ('${at.title}'!A${at.line}:Z) exceeds grid limits. Max rows: ${tab.size}, max columns: 26` } }, 400);
     if (method === 'GET') { const values = read(file, range); return json(values.length ? { values } : {}); }
     if (url.searchParams.get('valueInputOption') !== 'RAW' && verb !== 'clear') return json({ error: { message: 'only RAW here' } }, 400);
-    if (verb === 'append') { const lines = linesOf(tab); tab.cells = [...lines, ...sent.values]; } else if (verb === 'clear') tab.cells.length = Math.min(tab.cells.length, at.line - 1); else put(file, range, sent.values);
+    if (verb === 'append') { const lines = linesOf(tab); tab.cells = [...lines, ...sent.values]; tab.size += sent.values.length; } else if (verb === 'clear') tab.cells.length = Math.min(tab.cells.length, at.line - 1); else put(file, range, sent.values);
     lose(); return json({});
   }
   return { fetchImpl, files, asked, mails, mailOff: value => { mailOff = value; }, tab: title => { const found = files.find(file => !file.trashed)?.tabs.find(tab => tab.title === title); return found ? linesOf(found) : []; }, cells: title => files.find(file => !file.trashed).tabs.find(tab => tab.title === title).cells, down: value => { down = value; }, refuse: value => { refused = value; }, loseAnswers: count => { loseNext = count; } };
