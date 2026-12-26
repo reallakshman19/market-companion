@@ -52,6 +52,26 @@ test('a story keeps headline, link and nothing else, and other news stays out', 
   assert.equal(withoutOutlet('Crisis at 5 - what now'), 'Crisis at 5 - what now'); assert.equal(withoutOutlet('Rupee gains - The Hindu BusinessLine'), 'Rupee gains');
 });
 
+test('one odd headline is left out, so it never holds up the rest of the archive', t => {
+  const good = { title: 'Infosys shares fall 2%', url: 'https://www.livemint.com/market/infosys-1.html', at: NOON };
+  assert.ok(makeStory(good));
+  for (const [why, change] of [
+    ['a headline without an end', { title: 'Infosys shares fall ' + 'and fall again '.repeat(20) }], ['a mark of the page', { title: 'Infosys shares fall <b>2%</b> today' }],
+    ['a mail address', { title: 'Infosys shares fall, write to someone@example.com' }], ['a mobile number', { title: 'Infosys shares fall, call 9876543210 now' }],
+    ['a link without an end', { url: 'https://www.livemint.com/market/' + 'a'.repeat(600) }],
+  ]) {
+    const story = makeStory({ ...good, ...change });
+    // Left out, or cleaned. Never kept in a form that the check refuses.
+    if (story) assert.equal(problemIn('news/2026/2026-12-24.jsonl', JSON.stringify(story)), null, why);
+  }
+  assert.equal(makeStory({ ...good, title: 'Infosys \u0096 shares fall\u0081 2% again' }).title, 'Infosys – shares fall 2% again');
+  assert.equal(makeStory({ ...good, title: 'Infosys shares fall, call 9876543210 now' }), null);
+  // A part that was read by an older program goes through the same question.
+  const root = folder(t), book = openBook(root), kept = makeStory(good);
+  assert.equal(book.add([{ ...kept, id: recordId('https://www.livemint.com/x'), title: 'Infosys shares fall, call 9876543210 now' }, kept]), 1);
+  book.write(); assert.deepEqual(checkFolder(root), []);
+});
+
 test('GDELT: the wanted outlets are read from the ZIP, and a damaged one is refused', () => {
   const text = [gkg('livemint.com', 'Rupee gains &amp; holds', 'https://www.livemint.com/a'), gkg('elsewhere.com', 'No', 'https://elsewhere.com/a'), 'broken\tline'].join('\n');
   for (const method of [0, 8]) assert.deepEqual(readRows(unzipOne(zip(text, method)), wantedOutlet, NOON).map(row => [row.site, row.articleTone]), [['livemint.com', -1.3]]);

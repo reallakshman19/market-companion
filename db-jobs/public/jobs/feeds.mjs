@@ -9,7 +9,8 @@ const RBI = 'https://www.rbi.org.in/pressreleases_rss.xml';
 const PIB = ['20', '6', '3'].map(place => `https://www.pib.gov.in/AllRelease.aspx?lang=1&reg=${place}`);
 export const OFFICES = Object.freeze({ 'ministry of finance': 'Ministry of Finance', 'ministry of statistics and programme implementation': 'Ministry of Statistics and Programme Implementation' });
 
-export async function getText(url, { fetchImpl = fetch, most = 3 * 1024 * 1024 } = {}) {
+const pause = ms => new Promise(done => setTimeout(done, ms));
+export async function getText(url, { fetchImpl = fetch, wait = pause, most = 3 * 1024 * 1024 } = {}) {
   for (let turn = 1; ; turn += 1) {
     try {
       const reply = await fetchImpl(url, { signal: AbortSignal.timeout(30_000), headers: { 'User-Agent': 'Market_DB news archive' } });
@@ -17,7 +18,7 @@ export async function getText(url, { fetchImpl = fetch, most = 3 * 1024 * 1024 }
       const text = await reply.text();
       if (text.length > most) throw new Error('sent too much');
       return text.replace(/^\uFEFF/, '');
-    } catch (error) { if (turn >= 3) throw error; await new Promise(done => setTimeout(done, 2_000 * turn)); }
+    } catch (error) { if (turn >= 3) throw error; await wait(2_000 * turn); }
   }
 }
 
@@ -67,14 +68,14 @@ export function readInflation(json) {
 }
 
 /** Everything that answered, and a line for each source that didn't. */
-export async function readOffices({ now = Date.now(), fetchImpl = fetch, say = console.log } = {}) {
+export async function readOffices({ now = Date.now(), fetchImpl = fetch, wait, say = console.log } = {}) {
   const releases = [], tables = {}, failed = [];
   const ask = async (name, work) => { try { await work(); } catch (error) { failed.push(name); say(`${name}: ${String(error.message).slice(0, 160)}`); } };
   await Promise.all([
-    ask('RBI', async () => { releases.push(...rbiReleases(await getText(RBI, { fetchImpl }))); }),
-    ask('PIB', async () => { let last; for (const url of PIB) { try { releases.push(...readReleases(await getText(url, { fetchImpl }))); return; } catch (error) { last = error; } } throw last; }),
-    ask('BIS', async () => { tables.rates = readPolicyRates(await getText(`https://stats.bis.org/api/v1/data/WS_CBPOL/D.IN+US+XM+GB+JP+CN?startPeriod=2016-01-01&format=csv`, { fetchImpl })); }),
-    ask('World Bank', async () => { tables.inflation = readInflation(await getText('https://api.worldbank.org/v2/country/IND;USA;GBR;JPN;CHN;OMN/indicator/FP.CPI.TOTL.ZG?format=json&per_page=200&date=2010:' + new Date(now).getUTCFullYear(), { fetchImpl })); }),
+    ask('RBI', async () => { releases.push(...rbiReleases(await getText(RBI, { fetchImpl, wait }))); }),
+    ask('PIB', async () => { let last; for (const url of PIB) { try { releases.push(...readReleases(await getText(url, { fetchImpl, wait }))); return; } catch (error) { last = error; } } throw last; }),
+    ask('BIS', async () => { tables.rates = readPolicyRates(await getText(`https://stats.bis.org/api/v1/data/WS_CBPOL/D.IN+US+XM+GB+JP+CN?startPeriod=2016-01-01&format=csv`, { fetchImpl, wait })); }),
+    ask('World Bank', async () => { tables.inflation = readInflation(await getText('https://api.worldbank.org/v2/country/IND;USA;GBR;JPN;CHN;OMN/indicator/FP.CPI.TOTL.ZG?format=json&per_page=200&date=2010:' + new Date(now).getUTCFullYear(), { fetchImpl, wait })); }),
   ]);
   return { releases: releases.filter(isRelease), tables, failed };
 }

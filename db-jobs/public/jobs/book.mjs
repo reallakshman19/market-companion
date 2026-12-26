@@ -1,6 +1,7 @@
 /** The archive's files. Everything but news/ and official/ is worked out from those two again, so it can't drift away from them. */
 import fs from 'node:fs';
 import path from 'node:path';
+import { storyProblem } from './check.mjs';
 import { COMPANIES, FUND_HOUSES } from './words/match.js';
 import { outletName } from './outlets.mjs';
 
@@ -32,6 +33,7 @@ export function openBook(root) {
     add(stories) {
       let fresh = 0;
       for (const story of stories) {
+        if (storyProblem(story)) continue;
         const day = story.at.slice(0, 10), rows = days.get(day) ?? [];
         if (ids.has(story.id) || rows.some(row => row.site === story.site && sameTitle(row.title) === sameTitle(story.title))) continue;
         ids.add(story.id); rows.push(story); days.set(day, rows); touched.add(day); fresh += 1;

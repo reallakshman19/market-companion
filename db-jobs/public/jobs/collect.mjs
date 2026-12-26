@@ -42,7 +42,7 @@ export async function readDay(day, known, { now = Date.now(), fetchImpl = fetch,
 const daysBetween = (from, to) => { const found = []; for (let at = Date.parse(from); at <= Date.parse(to); at += DAY) found.push(new Date(at).toISOString().slice(0, 10)); return found; };
 
 export async function collect(root, { now = Date.now(), days = 3, fetchImpl = fetch, wait, say = console.log } = {}) {
-  const book = openBook(root), today = new Date(now + INDIA).toISOString().slice(0, 10), offices = await readOffices({ now, fetchImpl, say });
+  const book = openBook(root), today = new Date(now + INDIA).toISOString().slice(0, 10), offices = await readOffices({ now, fetchImpl, wait, say });
   let fresh = 0;
   for (const day of daysBetween(new Date(Date.parse(today) - (days - 1) * DAY).toISOString().slice(0, 10), today)) {
     const { stories, entry } = await readDay(day, book.coverage.get(day), { now, fetchImpl, wait });
