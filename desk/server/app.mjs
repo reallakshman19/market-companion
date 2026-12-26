@@ -20,7 +20,8 @@ import { createLive, isListed } from './live.mjs';
 import { createOptions } from './options.mjs';
 import { createPast } from './past.mjs';
 import { createPhone } from './phone.mjs';
-import { createPortfolio } from './portfolio.mjs';
+import { createPortfolio, docId } from './portfolio.mjs';
+import { createVault } from './vault.mjs';
 import { createScans } from './scans.mjs';
 import { createSecondHistory } from './secondHistory.mjs';
 import { createShared } from './shared.mjs';
@@ -40,7 +41,7 @@ const VALUE_INDICES = ['Nifty 50', 'Nifty Next 50', 'Nifty 500', 'Nifty Midcap 1
 const SECTORS = ['Nifty Bank', 'Nifty IT', 'Nifty Auto', 'Nifty Pharma', 'Nifty Healthcare', 'Nifty FMCG', 'Nifty Metal', 'Nifty Energy', 'Nifty Oil and Gas', 'Nifty Realty', 'Nifty Financial Services', 'Nifty PSU Bank', 'Nifty Private Bank', 'Nifty Media', 'Nifty Consumer Durables', 'Nifty Infra'];
 const MINUTE = 60_000, HELD = 'What this PC holds, with its date';
 
-export function createApp({ paths, tokens, now = Date.now, fetchImpl = fetch, WebSocketImpl, wait, haste, describe, makeWorld = createWorld, log = () => {} }) {
+export function createApp({ paths, tokens, googleKey = null, now = Date.now, fetchImpl = fetch, WebSocketImpl, wait, haste, describe, makeWorld = createWorld, log = () => {} }) {
   const store = createStore(paths.database, { now });
   let holidays = new Map();
   const loadHolidays = () => { holidays = new Map(store.all('SELECT day,name FROM holidays').map(row => [dayText(row.day), row.name])); };
@@ -59,7 +60,8 @@ export function createApp({ paths, tokens, now = Date.now, fetchImpl = fetch, We
   const history = createHistory({ store, upstox, clock, book: live.book, symbols, second: createSecondHistory({ nse, symbols, companies, clock }), isMine: key => live.keptKeys().has(key), log });
   /** With nothing but price bars, the industries of the sector map are asked for too. */
   const board = createBoard({ clock, store, live, symbols, upstox, nse, history, tokens, extras: () => ['BSE_INDEX|SENSEX', ...SECTORS.map(name => symbols.indexByName(name)?.key).filter(Boolean)], log });
-  const portfolio = createPortfolio({ store, clock, symbols, live, history, funds, fundBook, companies, log });
+  const portfolio = createPortfolio({ store, clock, symbols, live, history, funds, fundBook, companies, onBook: () => vault?.changed(), log });
+  const vault = googleKey && createVault({ store, clock, symbols, key: googleKey, portfolio, live, docId, fetchImpl, log });
   const scans = createScans({ store, clock, live, symbols, board, history, ratios: companies.figures, mine: portfolio.keys });
   const past = createPast({ store, clock, scans, live, log });
   const phone = createPhone({ folder: paths.secrets, clock, fetchImpl, wait, log, onChange: () => live.tell('phone', {}) });
@@ -295,10 +297,10 @@ export function createApp({ paths, tokens, now = Date.now, fetchImpl = fetch, We
   }
 
   const app = {
-    store, clock, health, upstox, nse, live, symbols, history, board, scans, alerts, phone, past, options, funds, fundBook, companies, portfolio, exports, shared, newer, world, jobs, tokens, paths, log,
+    store, clock, health, upstox, nse, live, symbols, history, board, scans, alerts, phone, past, options, funds, fundBook, companies, portfolio, vault, googleKey, exports, shared, newer, world, jobs, tokens, paths, log,
     keepLists, knowNames, runBoard, backup, clean, fill,
     start() {
-      live.start(); world.start(); jobs.start();
+      live.start(); world.start(); jobs.start(); vault?.start();
       every(5_000, async () => { const fresh = first; await runBoard(); if (fresh && !first) await board.fillRange(); }, 'Prices');
       every(10_000, async () => { if (!first) await board.fillNew(); }, 'New symbols');
       every(20_000, async () => { if (hasToken() && ['open', 'auction', 'late'].includes(clock.session().phase)) await options.snapKept(); }, 'Options');
@@ -308,7 +310,7 @@ export function createApp({ paths, tokens, now = Date.now, fetchImpl = fetch, We
     },
     async stop() {
       for (const timer of timers) { clearInterval(timer); clearTimeout(timer); }
-      timers.clear(); jobs.stop(); history.stopBackground(); companies.stop(); phone.stop(); world.stop(); await past.stop(); live.stop();
+      vault?.end(); timers.clear(); jobs.stop(); history.stopBackground(); companies.stop(); phone.stop(); world.stop(); await past.stop(); live.stop();
       for (const [what, work] of [['Source times', health.save], ['Last prices', live.saveBook], ['The database', store.close]]) { try { work(); } catch (error) { log(`${what} at the end: ${error.message}`); } }
     },
     /** Day figures and price levels for one symbol. */

@@ -12,6 +12,7 @@ if (major < 22 || (major === 22 && minor < 13)) {
 }
 const { createApi } = await import('./api.mjs');
 const { createApp } = await import('./app.mjs');
+const { createGoogleKey } = await import('./vault.mjs');
 const { createAuth, createTokenBox, readPrivate, writePrivate } = await import('./auth.mjs');
 const { createServer, listen } = await import('./server.mjs');
 
@@ -50,7 +51,7 @@ if (running && readPrivate(linkFile)) {
     try { fs.appendFileSync(paths.log, line + '\n'); } catch { /* a full disk must not stop the program */ }
   };
   const auth = createAuth({ folder: paths.secrets, port });
-  let app; try { app = createApp({ paths, tokens, log }); } catch (error) { log(error.code === 'full' ? error.message : 'Market_Desk could not start: ' + (error.stack ?? error)); process.exit(1); }
+  let app; try { app = createApp({ paths, tokens, googleKey: createGoogleKey({ folder: paths.secrets, port }), log }); } catch (error) { log(error.code === 'full' ? error.message : 'Market_Desk could not start: ' + (error.stack ?? error)); process.exit(1); }
   const server = createServer({ app, api: createApi(app), auth, site: fileURLToPath(new URL('../dist', import.meta.url)), log });
   try { await listen(server, port); }
   catch (error) {

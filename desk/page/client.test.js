@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { dropDoc, reload, saveDoc, useDoc } from './client.js';
+import { connect, dropDoc, reload, saveDoc, useData, useDoc } from './client.js';
 
 /** A stand-in program that answers only when the test says so. */
 function slowProgram() {
@@ -36,5 +36,10 @@ describe('things you keep', () => {
   it('a change that could not be kept shows what is really there', async () => {
     const { asked, kept } = slowProgram(), { result } = renderHook(() => useDoc('view', 'x', {})); kept.set('/api/mb/v1/docs/view/x', { rows: 'usual' }); await turn(); reload('/docs/view/x'); asked[0].answer(); await turn();
     let failed; act(() => { failed = saveDoc('view', 'x', { rows: 'tight' }).catch(error => error.message); }); await turn(); expect(result.current[0].rows).toBe('tight'); kept.set('/api/mb/v1/docs/view/x', { rows: 'usual' }); asked.at(-1).fail(); expect(await failed).toBe('The disk is full'); await turn(); asked.at(-1).answer(); await turn(); expect(result.current[0].rows).toBe('usual');
+  });
+  it('news that came while a page was closed is asked for when it opens again, however soon', async () => {
+    const heard = {}; vi.stubGlobal('EventSource', class { addEventListener(type, listener) { heard[type] = listener; } }); connect();
+    const { asked } = slowProgram(), open = () => renderHook(() => useData('/trades', { on: 'trades' })), first = open(); await turn(); asked[0].answer(); await turn(); first.unmount();
+    const again = open(); await turn(); expect(asked).toHaveLength(1); again.unmount(); heard.trades({ data: '{}' }); open(); await turn(); expect(asked).toHaveLength(2);
   });
 });

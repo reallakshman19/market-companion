@@ -29,7 +29,9 @@ export function hear(type, listener) {
   hearers.get(type).add(listener);
   return () => hearers.get(type).delete(listener);
 }
-const shout = (type, body) => { for (const listener of [...(hearers.get(type) ?? [])]) listener(body); };
+/** When each kind of news came last. A part that was not on screen then has not heard it. */
+const heardAt = new Map();
+const shout = (type, body) => { heardAt.set(type, Date.now()); for (const listener of [...(hearers.get(type) ?? [])]) listener(body); };
 
 function take(rows) {
   const touched = new Set();
@@ -62,7 +64,7 @@ export function connect() {
   };
   source.addEventListener('prices', event => take(JSON.parse(event.data)));
   source.addEventListener('status', event => setLine({ status: JSON.parse(event.data) }));
-  for (const type of ['alert', 'scans', 'board', 'world', 'doc', 'job', 'company', 'funds', 'trades', 'phone', 'past', 'restored']) source.addEventListener(type, event => shout(type, JSON.parse(event.data)));
+  for (const type of ['alert', 'scans', 'board', 'world', 'doc', 'job', 'company', 'funds', 'trades', 'phone', 'vault', 'past', 'restored']) source.addEventListener(type, event => shout(type, JSON.parse(event.data)));
 }
 /** True while the program does not answer. */
 export const isLost = () => line.state === 'lost';
@@ -121,7 +123,7 @@ export function useData(path, { every = 0, on = '' } = {}) {
   const state = useSyncExternalStore(subscribe, () => (path ? slotOf(path).state : NOTHING), () => NOTHING);
   useEffect(() => {
     if (!path) return undefined;
-    if (Date.now() - slotOf(path).state.at > 2_000) reload(path);
+    const { at } = slotOf(path).state; if (Date.now() - at > 2_000 || [...on.split(' '), 'restored'].some(type => heardAt.get(type) >= at)) reload(path);
     const again = () => { if (document.visibilityState !== 'hidden') reload(path); };
     const timer = every ? setInterval(again, every) : null;
     // News that comes while an answer is on its way may not be in that answer, so it is asked once more.

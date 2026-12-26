@@ -1,64 +1,48 @@
 /** The reader's own data: holdings, fund figures, notes, stock names. All prices are made up. */
 import { describe, expect, it } from 'vitest';
-import { buildDemoSamplePortfolioPayload } from '../../shared/portfolio/demoSamplePortfolio.js';
-import { replayPortfolio } from '../../shared/portfolio/portfolioAccounting.js';
+import { cleanAssets } from '../../shared/lists/oldAssets.js';
+import { findNamed, needsOf, readEntry, valueBook } from './bookValue.js';
 import { compareFunds, houseOf, kindOf, sipValue, sliceRange, worstFall } from './fundViews.js';
-import { cleanAssets, ledgerRows, totalsOf, valueHoldings } from './holdings.js';
 import { mineMatcher } from './news.js';
 import { NSE_NAMES, searchStocks, stockName } from './nseNames.js';
 import { targetIn } from './notes.js';
 
 const DAY = '2026-12-21';
 const rates = { dates: ['2026-12-18', DAY], rates: { INR: [90, 92], OMR: [0.3845, 0.3845] } };
-const buy = (id, instrumentKey, quantity, price, extra = {}) => ({
-  id, type: 'BUY', instrumentKey, date: '2025-01-10', sequenceIndex: 0, quantity, price, fee: 0, ...extra,
-});
 
-describe('holdings', () => {
-  it('match the app\'s own accounting on the sample portfolio', () => {
-    const { transactions } = buildDemoSamplePortfolioPayload(DAY);
-    const expected = replayPortfolio(transactions, {}).positions.filter(row => row.units > 0);
-    const rows = ledgerRows(transactions, [], DAY);
-    expect(rows.map(row => row.instrumentKey).sort()).toEqual(expected.map(row => row.instrumentKey).sort());
-    for (const row of rows) {
-      const own = expected.find(other => other.instrumentKey === row.instrumentKey);
-      expect(row.units).toBeCloseTo(own.units, 3);
-      expect(row.paid).toBeCloseTo(own.basis ?? own.costBasis, 2);
-      expect(row.broken).toBe(false);
-    }
+describe('the portfolio on this page', () => {
+  const INFY = 'NSE_EQ|INE009A01021', trade = (uid, kind, key, qty, price, more = {}) => ({ uid, account: 'Main', day: 20250110, kind, asset: 'share', key, name: key, qty, price, charges: 0, note: '', bought: '', terms: null, seq: 0, proof: '', ...more });
+  const items = { rates, 'metal:XAU': { symbol: 'XAU', usd: 31.1034768 * 100, at: 5 }, 'fund:122639': { nav: 60, date: DAY, name: 'Sample Flexi' } }, value = (trades, more = {}) => valueBook({ trades, abouts: new Map(), sheet: [], read: id => items[id] ?? null, today: DAY, ...more });
+
+  it('prices funds, gold and cash itself, and takes share prices from the PC', () => {
+    const trades = [trade('a', 'buy', 'FUND|122639', 100, 50, { asset: 'fund' }), trade('b', 'buy', INFY, 2, 1000, { name: 'INFY' }), trade('c', 'hold', 'GOLD|22', 10, 5000, { asset: 'gold' }), trade('d', 'hold', 'CASH|OMR', 100, null, { asset: 'cash' })];
+    const { rows, total, groups } = value(trades), by = Object.fromEntries(rows.map(row => [row.key, row]));
+    expect(by['FUND|122639']).toMatchObject({ value: 6000, by: 'NAV', name: 'Sample Flexi' }); expect(by['FUND|122639'].gain).toBeCloseTo(0.2, 6); expect(by['GOLD|22'].value).toBeCloseTo(100 * 92 * 10 * 22 / 24, 0);
+    expect(by['CASH|OMR'].value).toBeCloseTo(100 * 92 / 0.3845, 2); expect(by['CASH|OMR'].paid).toBeNull(); expect(by[INFY].value).toBeNull(); expect(total).toMatchObject({ priced: 3, all: 4 }); expect(total.gain).toBeCloseTo((6000 + by['GOLD|22'].value) / 55_000 - 1, 6); expect(groups.map(group => group.id)).toContain('share');
+    const priced = value(trades, { sheet: [{ code: INFY, name: 'INFY', price: 1100, day: '2026-12-21 15:41' }] }); expect(priced.rows.find(row => row.key === INFY)).toMatchObject({ value: 2200, by: 'desk' }); expect(priced.latest).toBe('2026-12-21 15:41');
+    expect(needsOf(trades)).toEqual(['fund:122639', 'metal:XAU', 'rates']);
   });
-
-  it('a split changes units, not cost, and a missing charge is flagged', () => {
-    const [row] = ledgerRows([buy('a', 'NSE:INFY', 10, 100, { fee: null })],
-      [{ id: 'e1', type: 'SPLIT', instrumentKey: 'NSE:INFY', date: '2025-06-02', numerator: 2, denominator: 1, sequenceIndex: 0 }], DAY);
-    expect(row).toMatchObject({ units: 20, paid: 1000, noCharges: true });
+  it('a typed price counts until the PC has a newer one', () => {
+    const at = day => value([trade('a', 'buy', INFY, 1, 1)], { abouts: new Map([[INFY, { key: INFY, price: 70, day: 20261218 }]]), sheet: [{ code: INFY, name: 'INFY', price: 60, day }] }).rows[0];
+    expect(at('2026-12-17 15:00')).toMatchObject({ by: 'typed', value: 70 }); expect(at('2026-12-18 15:00')).toMatchObject({ by: 'desk', value: 60 });
   });
-
-  it('prices funds, gold and cash, and leaves stocks without a price blank', () => {
-    const ledger = ledgerRows([buy('a', 'FUND:122639', 100, 50), buy('b', 'NSE:RELIANCE', 2, 1000)], [], DAY);
-    const assets = cleanAssets([
-      { id: 'g', kind: 'gold', karat: 22, quantity: 10, paid: 50_000 },
-      { id: 'c', kind: 'cash', currency: 'OMR', quantity: 100, paid: null },
-      { id: 'bad', kind: 'cash', currency: 'XXX', quantity: 5, paid: null }, { id: 'zero', kind: 'gold', karat: 24, quantity: 0, paid: null },
-    ]);
-    expect(assets.map(row => row.id)).toEqual(['g', 'c']);
-    const rows = valueHoldings({ ledger, assets, rates, gold: { symbol: 'XAU', usd: 31.1034768 * 100, at: 5 }, fund: code => (code === '122639' ? { nav: 60, date: DAY, name: 'Sample Flexi' } : null) });
-    const by = Object.fromEntries(rows.map(row => [row.name, row]));
-    expect(by['Sample Flexi']).toMatchObject({ value: 6000, by: 'NAV' });
-    expect(by['Sample Flexi'].gain).toBeCloseTo(0.2, 6);
-    expect(by['Gold 22K'].value).toBeCloseTo(100 * 92 * 10 * 22 / 24, 0);
-    expect(by['Cash, OMR'].value).toBeCloseTo(100 * 92 / 0.3845, 2);
-    expect(by['Reliance Industries'].value).toBeNull();
-    const totals = totalsOf(rows);
-    expect(totals).toMatchObject({ priced: 3, all: 4 });
-    expect(totals.gain).toBeCloseTo((6000 + by['Gold 22K'].value) / 55_000 - 1, 6);
+  it('deposits grow, loans count against what you own', () => {
+    const { total, loans } = value([trade('a', 'hold', 'DUE|deposit|Bank', 1000, 1, { asset: 'interest', bought: '2025-12-21', day: 20251221, terms: { kind: 'deposit', rate: 8 } }), trade('b', 'hold', 'LOAN|Car', 400, 1, { asset: 'loan', day: 20261221, terms: { kind: 'loan', rate: 10, monthly: 10 } })]);
+    expect(total.own).toBeCloseTo(1000 * 1.02 ** 4, 0); expect(loans).toHaveLength(1); expect(total.net).toBeCloseTo(total.own - 400, 6);
   });
-
-  it('a typed price is used until the fund has a newer NAV', () => {
-    const ledger = ledgerRows([buy('a', 'FUND:122639', 100, 50)], [], DAY);
-    const value = navDate => valueHoldings({ ledger, assets: [], marks: { [ledger[0].key]: { price: 70, asOfDate: '2026-12-18' } }, fund: () => ({ nav: 60, date: navDate, name: 'F' }) })[0];
-    expect(value('2026-12-17')).toMatchObject({ by: 'typed', value: 7000 });
-    expect(value('2026-12-18')).toMatchObject({ by: 'NAV', value: 6000 });
+  it('a name counts only when it fits exactly', () => {
+    const book = { trades: [], sheet: [{ code: INFY, name: 'INFY', isin: 'INE009A01021' }] };
+    expect(findNamed({ name: 'Infosys Ltd' }, book)).toMatchObject({ key: INFY }); expect(findNamed({ name: 'RELIANCE' }, book)).toMatchObject({ key: 'SYMBOL|RELIANCE' }); expect(findNamed({ name: 'x', isin: 'INE009A01021' }, book)).toMatchObject({ key: INFY });
+    expect(findNamed({ name: 'TCS' }, { sheet: [], trades: [{ key: 'NSE_EQ|X', name: 'TCS' }] })).toMatchObject({ key: 'NSE_EQ|X' });
+    for (const name of ['Relianse', '', 'Bank']) expect(findNamed({ name }, book)).toBeNull(); expect(findNamed({ name: 'Reliance', kind: 'fund' }, book)).toBeNull();
+  });
+  it('an entry says what is missing', () => {
+    const what = { key: INFY, name: 'INFY', asset: 'share' }, read = more => readEntry({ act: 'buy', what, qty: '10', price: '5', charges: '', day: DAY, ...more }, DAY);
+    expect(read().trade).toMatchObject({ kind: 'buy', qty: 10, price: 5, charges: null, day: 20261221, account: 'Main' }); expect(read({ act: 'hold', price: '' }).trade.price).toBeNull();
+    for (const [more, words] of [[{ what: null }, /what/], [{ qty: '0' }, /how much/], [{ price: '' }, /price/], [{ price: 'x' }, /price/], [{ day: '2027-01-01' }, /future/], [{ day: '' }, /date/], [{ charges: '-1' }, /charges/]]) expect(read(more).error).toMatch(words);
+  });
+  it('the old list of gold and cash is still read', () => {
+    expect(cleanAssets([{ id: 'g', kind: 'gold', karat: 22, quantity: 10, paid: 50_000 }, { id: 'c', kind: 'cash', currency: 'OMR', quantity: 100, paid: null }, { id: 'bad', kind: 'gold', karat: 9, quantity: 5, paid: null }]).map(row => row.id)).toEqual(['g', 'c']);
   });
 });
 

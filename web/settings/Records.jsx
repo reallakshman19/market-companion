@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { MarketFileButton } from '../../shared/files/MarketFileButton.jsx';
 import { saveMarketFile } from '../../shared/files/marketFileSave.js';
-import { WorkspaceBackup } from '../../shared/portfolio/WorkspaceBackup.jsx';
+import { book } from '../ui/book.js';
 import { istDate } from '../refresh/nseClock.js';
 import { collectMarketLists, describeMarketLists, marketListsFile, parseMarketLists, restoreMarketLists } from '../../shared/lists/marketLists.js';
 import './settings.css';
@@ -26,6 +26,16 @@ export default function MarketRecordsPanel() {
     setMessage(null);
     setPending(parseMarketLists(await file.text()));
   });
+  const saveBook = () => attempt(async () => {
+    await book.ready; const rows = book.rows();
+    if (!rows.length) { setMessage({ text: 'There is no portfolio in this browser yet.' }); return; }
+    if (await saveMarketFile(`portfolio-${today}.json`, 'application/json', JSON.stringify({ schema: 'market-book-v1', rows }))) setMessage({ text: `File ready: ${rows.length} rows.` });
+  });
+  const openBook = ([file]) => attempt(async () => {
+    let said = null; try { said = JSON.parse(await file.text()); } catch { /* Not one of these files. */ }
+    if (said?.schema !== 'market-book-v1' || !Array.isArray(said.rows)) throw new Error('This is not a portfolio file of Market Companion. Open older files in Market_Desk: Portfolio, Import.');
+    await book.ready; const count = book.merge(said.rows); setMessage({ text: count ? `${count} rows added. What was here already stayed.` : 'All of its rows are here already.' });
+  });
   const restore = () => attempt(async () => {
     restoreMarketLists(pending.lists);
     window.location.reload();
@@ -33,9 +43,9 @@ export default function MarketRecordsPanel() {
 
   return <section className="market-records" aria-labelledby="market-records-title">
     <h2 id="market-records-title">Market records</h2>
-    <p>Your market lists and accounts live only in this browser. Keep a file of each somewhere safe.</p>
+    <p>Your lists live only in this browser, and so does your portfolio unless you use a Google Sheet. Keep a file of each somewhere safe.</p>
     <h3>Lists</h3>
-    <p>Stocks, funds, notes, gold and cash, chosen indices, pairs and coins, and the cash plan.</p>
+    <p>Stocks, funds, notes, chosen indices, pairs and coins, and the cash plan.</p>
     <div className="market-records-actions">
       <button type="button" className="btn" onClick={save}>Save lists file</button>
       <MarketFileButton label="Open lists file" className="btn" accept=".json,application/json" onFiles={open}>Open lists file</MarketFileButton>
@@ -48,7 +58,11 @@ export default function MarketRecordsPanel() {
       </div>
     </div>}
     {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
-    <h3>Accounts, trades and report archives</h3>
-    <WorkspaceBackup today={today} />
+    <h3>Portfolio</h3>
+    <p>Opening a file adds the rows that are missing here. It removes nothing.</p>
+    <div className="market-records-actions">
+      <button type="button" className="btn" onClick={saveBook}>Save portfolio file</button>
+      <MarketFileButton label="Open portfolio file" className="btn" accept=".json,application/json" onFiles={openBook}>Open portfolio file</MarketFileButton>
+    </div>
   </section>;
 }

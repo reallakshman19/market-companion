@@ -140,3 +140,7 @@
 .mb-line { margin: 10px 0 0; } .mb-line small { display: block; color: var(--text-secondary); } .mb-names { display: flex; flex-wrap: wrap; gap: 2px 14px; }
 .mb .mb-sheet { margin: 10px 0; } .mb .mb-sheet thead th { position: static; } .mb .mb-sheet :is(th, td) { text-align: left; padding: 2px 4px; height: auto; }
 .ms.mb .mb-sheet input { width: 100%; min-width: 92px; } .ms.mb .mb-sheet .mb-sheet-what { min-width: 150px; } .ms.mb .mb-sheet .mb-sheet-kind { min-width: 210px; } .mb .mb-sheet-state { min-width: 230px; white-space: normal; } .mb .mb-sheet-state select { max-width: 240px; }
+.mb-inbox { list-style: none; margin: 0; padding: 0; }
+.mb-inbox-row { padding: 10px 0; border-bottom: 1px solid var(--ms-line, currentColor); }
+.mb-inbox-row p { margin: 0 0 4px; }
+.mb-inbox-row:last-child { border-bottom: 0; }

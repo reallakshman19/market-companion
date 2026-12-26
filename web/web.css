@@ -249,3 +249,6 @@
 .ms-trades small { display: block; }
 .ms-trades.ms-trades li > button { display: inline-flex; width: auto; flex: none; }
 .ms-trades.ms-trades li > span { flex: 1; }
+.ms .ms-groups li > button { grid-template-columns: minmax(0, 1fr) auto 44px; }
+.ms .ms-groups button[aria-pressed=true] { background: color-mix(in srgb, var(--ms-1) 10%, transparent); }
+.ms-inbox.ms-inbox li { display: grid; gap: 6px; padding: 10px 0; }

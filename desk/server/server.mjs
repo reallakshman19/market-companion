@@ -72,6 +72,12 @@ export function createServer({ app, api, auth, site, log = () => {} }) {
         response.writeHead(303, { ...SAFE, 'Set-Cookie': auth.cookie(), Location: '/#/market-b', 'Cache-Control': 'no-store' });
         return response.end();
       }
+      // Google sends the browser back here from its own site, so there is no cookie. The random words of this sign-in are what counts.
+      if (url.pathname === API + '/google/back' && request.method === 'GET' && app.googleKey) {
+        let words = 'Signed in. You can close this tab and go back to Market_Desk.';
+        try { await app.googleKey.take(url.searchParams); app.vault.signedIn(); } catch (error) { words = app.googleKey.hide(error.message); }
+        return plain(response, 200, words);
+      }
       if (url.pathname.startsWith('/api/')) {
         if (!auth.fromHere(request)) return sendJson(response, 403, { error: 'Refused' });
         if (!auth.signedIn(request)) return sendJson(response, 401, { error: 'Open Market_Desk with run_market_desk.bat' });

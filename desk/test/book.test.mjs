@@ -1,6 +1,7 @@
 /** The new book: things held without a date or a price, deposits and loans, lists and Excel files. Made-up figures only. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import zlib from 'node:zlib';
@@ -10,7 +11,7 @@ import { worthOn } from '../../shared/book/terms.js';
 import { monthsBetween, monthsLater, rangeOf, readWhen, sayWhen } from '../../shared/book/when.js';
 import { readXlsx, toCsv } from '../../shared/files/xlsx.js';
 import { readFile } from '../server/calc/importFile.mjs';
-import { replay, worth } from '../server/calc/ledger.mjs';
+import { replay, worth } from '../../shared/book/ledger.js';
 import { partTax } from '../server/calc/tax.mjs';
 import { apart } from '../server/ownList.mjs';
 import { createStore } from '../server/store.mjs';
@@ -109,7 +110,7 @@ test('columns chosen once are remembered for that layout', async t => {
   const second = await ask('/portfolio/open', { name: 'b.csv', text: text.replace('02-03', '02-04') }); assert.equal(second.remembered, true); assert.equal(second.rows[0].charges, 7); assert.equal(app.store.docs('layout').length, 0, 'this is no layout of a desk');
 });
 test('older data is copied before it changes its form', t => {
-  const home = fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/tmp', 'book-')), file = path.join(home, 'market-b.sqlite'); t.after(() => fs.rmSync(home, { recursive: true, force: true }));
-  createStore(file).close(); const db = new DatabaseSync(file); db.exec("ALTER TABLE trades DROP COLUMN bought; ALTER TABLE trades DROP COLUMN terms; PRAGMA user_version = 3; INSERT INTO trades (account,day,kind,asset,key,name,qty,price) VALUES ('Main',20260101,'buy','share','NSE_EQ|X','X',1,2)"); db.close();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'book-')), file = path.join(home, 'market-b.sqlite'); t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  createStore(file).close(); const db = new DatabaseSync(file); db.exec("DROP TABLE book_log; DROP INDEX trades_uid; ALTER TABLE trades DROP COLUMN uid; ALTER TABLE trades DROP COLUMN proof; ALTER TABLE trades DROP COLUMN bought; ALTER TABLE trades DROP COLUMN terms; PRAGMA user_version = 3; INSERT INTO trades (account,day,kind,asset,key,name,qty,price) VALUES ('Main',20260101,'buy','share','NSE_EQ|X','X',1,2)"); db.close();
   const store = createStore(file); assert.equal(store.get('SELECT bought FROM trades').bought, ''); store.close(); const copy = new DatabaseSync(path.join(home, 'backups/market-b-before-update-3.sqlite'), { readOnly: true }); assert.equal(copy.prepare('SELECT COUNT(*) AS n FROM trades').get().n, 1); copy.close();
 });
