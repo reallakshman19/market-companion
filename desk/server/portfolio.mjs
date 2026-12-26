@@ -27,7 +27,7 @@ export const docId = key => key.replace(/[^\w-]+/g, '-').slice(0, 60);
 const PAPER_AS = { 'Gold bond': ['Gold', 'listed'], 'Property trust': ['Other', 'equity'], 'Infrastructure trust': ['Other', 'equity'], 'Partly paid share': ['Stocks', 'equity'] };
 const cleanText = (value, most) => String(value ?? '').replace(/[<>"\\\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, most);
 
-export function createPortfolio({ store, clock, symbols, live, history, funds, fundBook, companies, onBook = () => {}, log = () => {} }) {
+export function createPortfolio({ store, clock, symbols, live, history, funds, fundBook, companies, contracts = null, onBook = () => {}, log = () => {} }) {
   let version = 0, held = null, upload = null;
   const memory = new Map();
   /** Remembers a slow answer for a while, or until a trade changes. */
@@ -349,7 +349,7 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
     if (upload.what === 'csv') raw = csvRows(upload, { map: { ...upload.map, ...options.map }, order: options.order ?? upload.order, account: cleanText(options.account, 40) || 'Main', charges: options.charges });
     else if (upload.what === 'lists') raw = (upload.lists.goldAndCash ?? []).map((item, at) => { const today = dayNumber(clock.today()), key = item.kind === 'gold' ? 'GOLD|' + item.karat : 'CASH|' + item.currency, price = item.paid ? item.paid / item.quantity : priceNow(describe(key)).price; return key === CASH ? { row: at + 1, account: 'Bank', day: today, kind: 'deposit', said: null, qty: 1, price: item.quantity, charges: 0, note: 'From Market records' } : { row: at + 1, account: item.kind === 'gold' ? 'Gold' : 'Foreign cash', day: today, kind: 'buy', said: { key }, qty: item.quantity, price: price ?? 0, charges: 0, note: item.paid ? 'From Market records, which kept no date' : 'From Market records, which kept no date or cost' }; });
     else raw = upload.rows.map((row, at) => ({ row: at + 1, ...row, ...(['statement', 'note'].includes(upload.what) ? { account: cleanText(options.account, 40) || 'Main' } : {}) }));
-    const bad = raw.filter(row => row.why), good = raw.filter(row => !row.why).flatMap(row => {
+    const contracts = raw.flatMap(row => row.contract ?? []), bad = raw.filter(row => row.why && !row.contract), good = raw.filter(row => !row.why).flatMap(row => {
       const key = row.said ? find(row.said) : CASH, words = cleanText(row.said?.symbol || row.said?.isin || row.said?.code, 60), unknown = !key;
       try { const clean = check({ ...row, key: key ?? 'OWN|' + ((row.said?.exchange ? row.said.exchange + ':' : '') + words), name: words }); return [{ row: row.row, unknown, said: words, ...clean }]; } catch (error) { bad.push({ row: row.row, why: error.message.toLowerCase() }); return []; }
     });
@@ -359,26 +359,28 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
     const used = new Map(); for (const row of list) if (row.held) used.set(same(row), (used.get(same(row)) ?? 0) + 1);
     for (const row of pool) { const id = same(row), taken = used.get(id) ?? 0; if (taken) used.set(id, taken - 1); else if (lookOf(row)) looks.set(lookOf(row), [...(looks.get(lookOf(row)) ?? []), row.account]); }
     if (!options.again) for (const row of list) { const twin = !row.held && looks.get(lookOf(row))?.shift(); if (twin) { row.held = true; row.twin = twin; } }
-    return { list, bad };
+    return { list, bad, contracts };
   }
   function preview(options) {
-    const { list, bad } = planned(options), fresh = list.filter(row => !row.held), after = replay([...rows(), ...fresh.map((row, at) => ({ ...row, id: 'new-' + at }))].sort((a, b) => a.day - b.day || a.seq - b.seq)), before = new Set(book().problems.map(item => item.id));
+    const { list, bad, contracts: found } = planned(options), others = found.length ? contracts.look(found) : null; if (others) bad.push(...others.bad); const fresh = list.filter(row => !row.held), after = replay([...rows(), ...fresh.map((row, at) => ({ ...row, id: 'new-' + at }))].sort((a, b) => a.day - b.day || a.seq - b.seq)), before = new Set(book().problems.map(item => item.id));
     return {
       id: upload.id, name: upload.name, what: upload.what, accounts: [...new Set(list.map(row => row.account))], rows: list.slice(0, 300), count: list.length, fresh: fresh.length, held: list.length - fresh.length, twins: [...new Set(list.filter(row => row.twin).map(row => row.twin))], unknown: [...new Set(list.filter(row => row.unknown).map(row => row.said))], bad: bad.filter(row => !row.quiet).slice(0, 60), left: bad.filter(row => !row.quiet).length, short: after.problems.filter(item => !before.has(item.id)).map(item => item.text).slice(0, 20),
-      ...(upload.what === 'csv' ? { headers: upload.headers, map: { ...upload.map, ...options.map }, order: options.order ?? upload.order, sample: upload.table[0], remembered: Boolean(upload.remembered) } : {}), ...(upload.what === 'lists' ? { lists: { stocks: upload.lists.stocks?.length ?? 0, funds: upload.lists.funds?.length ?? 0, notes: Object.keys(upload.lists.notes ?? {}).length, others: [...(upload.lists.pairs ?? []), ...(upload.lists.coins ?? [])].length, cashPlan: Boolean(upload.lists.cashPlan) } } : {}), prices: upload.prices?.length ?? 0, ...(upload.what === 'statement' ? { statement: upload.about } : upload.what === 'note' ? { contract: upload.about } : {}),
+      ...(others ? { contracts: { fresh: others.fresh.length, held: others.held } } : {}), ...(upload.what === 'csv' ? { headers: upload.headers, map: { ...upload.map, ...options.map }, order: options.order ?? upload.order, sample: upload.table[0], remembered: Boolean(upload.remembered) } : {}), ...(upload.what === 'lists' ? { lists: { stocks: upload.lists.stocks?.length ?? 0, funds: upload.lists.funds?.length ?? 0, notes: Object.keys(upload.lists.notes ?? {}).length, others: [...(upload.lists.pairs ?? []), ...(upload.lists.coins ?? [])].length, cashPlan: Boolean(upload.lists.cashPlan) } } : {}), prices: upload.prices?.length ?? 0, ...(upload.what === 'statement' ? { statement: upload.about } : upload.what === 'note' ? { contract: upload.about } : {}),
     };
   }
   const batchName = () => 'i' + clock.now().toString(36);
   /** Keeps many rows as one step, so all of them can be taken back together. */
-  function keepBatch(name, list, more = () => []) {
-    const batch = batchName();
-    store.together(() => { for (const row of list) insert(row, batch); store.putDoc('import', batch, { name, rows: list.length, t: clock.now(), made: more() }); });
+  let batchNow = null;
+  function keepBatch(name, list, more = () => [], extra = 0) {
+    const batch = batchNow = batchName();
+    store.together(() => { for (const row of list) insert(row, batch); store.putDoc('import', batch, { name, rows: list.length + extra, t: clock.now(), made: more() }); });
     changed(); live.tell('doc', { kind: 'import', id: batch });
-    return { batch, rows: list.length };
+    return { batch, rows: list.length + extra };
   }
   function take(options) {
-    const { list } = planned(options), fresh = list.filter(row => !row.held || options.again), what = upload;
+    const { list, contracts: found } = planned(options), fresh = list.filter(row => !row.held || options.again), others = found.length ? contracts.look(found).fresh : [], what = upload;
     const result = keepBatch(what.name, fresh, () => {
+      if (others.length) contracts.insert(others, batchNow);
       const made = [], put = (kind, id, value) => { if (!store.doc(kind, id)) { store.putDoc(kind, id, value); made.push([kind, id]); } };
       if (what.what === 'lists') {
         const { stocks = [], funds: codes = [], notes = {}, pairs = [], coins = [] } = what.lists, keysOf = list_ => list_.map(find_ => find({ symbol: find_.split(':')[1], exchange: 'NSE' })).filter(Boolean);
@@ -390,14 +392,14 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
       // A typed price counts only while no source has one.
       for (const mark of what.prices ?? []) { const key = find(mark.said) ?? 'OWN|' + mark.said.exchange + ':' + mark.said.symbol; put('holding', docId(key), { key, price: mark.price, day: mark.day }); }
       return made;
-    });
+    }, others.length);
     if (what.what === 'csv' && (Object.keys(options.map ?? {}).length || options.order)) store.putDoc('file-columns', layoutId(what.headers), { map: { ...what.map, ...options.map }, order: options.order ?? what.order });
     upload = null; for (const [kind, id] of store.doc('import', result.batch).made) live.tell('doc', { kind, id });
     return result;
   }
   function undo(batch) {
     const found = store.doc('import', batch) ?? refuse('That import no longer exists');
-    const result = change(() => { const gone = store.run('DELETE FROM trades WHERE batch=?', batch).changes; for (const [kind, id] of found.made ?? []) store.dropDoc(kind, id); store.dropDoc('import', batch); return { gone }; });
+    const result = change(() => { const gone = store.run('DELETE FROM trades WHERE batch=?', batch).changes + (contracts?.dropBatch(batch) ?? 0); for (const [kind, id] of found.made ?? []) store.dropDoc(kind, id); store.dropDoc('import', batch); return { gone }; });
     for (const [kind, id] of [...(found.made ?? []), ['import', batch]]) live.tell('doc', { kind, id });
     return result;
   }

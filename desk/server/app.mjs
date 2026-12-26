@@ -21,6 +21,7 @@ import { createOptions } from './options.mjs';
 import { createPast } from './past.mjs';
 import { createPhone } from './phone.mjs';
 import { createPortfolio, docId } from './portfolio.mjs';
+import { createContracts } from './contracts.mjs';
 import { createKite } from './kite.mjs';
 import { createMail, MAIL_SCOPE } from './mail.mjs';
 import { createVault } from './vault.mjs';
@@ -62,7 +63,7 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
   const history = createHistory({ store, upstox, clock, book: live.book, symbols, second: createSecondHistory({ nse, symbols, companies, clock }), isMine: key => live.keptKeys().has(key), log });
   /** With nothing but price bars, the industries of the sector map are asked for too. */
   const board = createBoard({ clock, store, live, symbols, upstox, nse, history, tokens, extras: () => ['BSE_INDEX|SENSEX', ...SECTORS.map(name => symbols.indexByName(name)?.key).filter(Boolean)], log });
-  const portfolio = createPortfolio({ store, clock, symbols, live, history, funds, fundBook, companies, onBook: () => vault?.changed(), log });
+  const contracts = createContracts({ store, clock, live }), portfolio = createPortfolio({ store, clock, symbols, live, history, funds, fundBook, companies, contracts, onBook: () => vault?.changed(), log });
   const vault = googleKey && createVault({ store, clock, symbols, key: googleKey, portfolio, live, docId, fetchImpl, log });
   const kite = vault && createKite({ folder: paths.secrets, port: googleKey.port, clock, symbols, portfolio, vault, live, fetchImpl });
   const mail = vault && createMail({ folder: paths.secrets, key: googleKey.another({ name: 'gmail', scope: MAIL_SCOPE, unticked: 'The box for reading Gmail was not ticked. Sign in again and tick it' }), clock, store, vault, live, fetchImpl, log });
@@ -301,7 +302,7 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
   }
 
   const app = {
-    store, clock, health, upstox, nse, live, symbols, history, board, scans, alerts, phone, past, options, funds, fundBook, companies, portfolio, vault, kite, mail, googleKey, exports, shared, newer, world, jobs, tokens, paths, log,
+    store, clock, health, upstox, nse, live, symbols, history, board, scans, alerts, phone, past, options, funds, fundBook, companies, portfolio, contracts, vault, kite, mail, googleKey, exports, shared, newer, world, jobs, tokens, paths, log,
     keepLists, knowNames, runBoard, backup, clean, fill,
     start() {
       live.start(); world.start(); jobs.start(); vault?.start(); mail?.start();

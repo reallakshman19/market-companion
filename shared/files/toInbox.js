@@ -30,8 +30,8 @@ export async function readShared({ name = '', bytes, password, now = Date.now() 
     const text = starts(bytes, 'PK') ? toCsv(await readXlsx(bytes)) : new TextDecoder().decode(bytes); if (/^\s*[{[]/.test(text)) say('That file is a copy made by this app. Open it in Settings.');
     let table; try { table = readCsv(text.replace(/^\uFEFF/, '')); } catch (error) { say(/what you own/.test(error.message) ? 'That is a list of what you hold. Open it on your PC: Portfolio, Add what I own.' : `${error.message}.`); }
     let all; try { all = csvRows(table, { map: table.map, order: table.order, account: '', charges: 'unknown' }); } catch { say('Its columns are not clear. Open it on your PC, where you can say what each one holds.'); }
-    found = all.filter(row => !row.why); missed = all.filter(row => row.why && !row.quiet).length; proof = `File ${withoutNumbers(name).slice(0, 60)}`.trim(); about = { options: 0, unread: missed, costs: found.some(row => row.charges !== null) };
-    if (!found.length) say('No trades were found in it.');
+    found = all.filter(row => !row.why); missed = all.filter(row => row.why && !row.quiet && !row.contract).length; const contracts = all.filter(row => row.contract).length; proof = `File ${withoutNumbers(name).slice(0, 60)}`.trim(); about = { options: contracts, unread: missed, costs: found.some(row => row.charges !== null) };
+    if (!found.length) say(contracts ? 'It holds only futures and options. Open it on your PC: Portfolio, Import.' : 'No trades were found in it.');
   }
   const rows = await inboxRows(found, { broker, proof, now }); if (rows.length > ROWS) say(`It holds ${rows.length} rows. Open a file this long on your PC: Portfolio, Import.`);
   return { what: proof.startsWith('Contract') ? 'note' : 'table', about, rows };

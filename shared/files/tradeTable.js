@@ -1,4 +1,5 @@
 /** Reads a table of trades, as a CSV file of any broker holds it. It runs on the phone and on the PC. */
+import { readContract } from '../book/contracts.js';
 import { parseCatalogueCsv } from '../catalog/instrumentMaster.js';
 
 const MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
@@ -13,6 +14,7 @@ export const COLUMNS = Object.freeze({
   qty: ['quantity', 'qty', 'units', 'shares', 'traded qty', 'filled quantity', 'no of shares', 'number'],
   price: ['price', 'trade price', 'average price', 'avg price', 'avg trade price', 'nav', 'rate', 'price per unit', 'market rate'],
   amount: ['amount', 'value', 'trade value', 'net amount', 'transaction amount', 'net total'], charges: ['charges', 'fee', 'fees', 'total charges', 'brokerage', 'stamp duty'],
+  expiry: ['expiry date', 'expiry', 'contract expiry'], trade: ['trade id', 'trade no', 'trade number'],
   exchange: ['exchange', 'exch'], segment: ['segment', 'instrument type'], bought: ['bought'], account: ['account', 'portfolio'], note: ['note', 'notes', 'remarks'],
 });
 const NEEDED = ['day', 'kind', 'qty'];
@@ -78,7 +80,9 @@ export function csvRows({ headers, table }, { map, order = 'DMY', account = 'Mai
     const get = field => (Number.isInteger(map[field]) ? String(cells[map[field]] ?? '').trim() : ''), row = index + 1;
     const day = readDay(get('day'), order), kind = readKind(get('kind')), number = readNumber(get('qty')), segment = plain(get('segment'));
     if (!day && !kind && number === null) return { row, why: 'not a trade', quiet: true };
-    if (/^(fo|f o|nfo|bfo|cds|mcx|com|commodity|currency|derivative.*|fut\w*|opt\w*|future.*|option.*)$/.test(segment)) return { row, why: 'futures, options and currency are left out' };
+    const derived = /^(fo|f o|nfo|bfo|cds|bcd|mcx|com|commodity|currency|derivative.*|fut\w*|opt\w*|future.*|option.*)$/.test(segment) || /^(nfo|bfo|cds|bcd|mcx)$/.test(plain(get('exchange'))), contract = readContract(get('symbol'), readDay(get('expiry'), order));
+    // A contract is no holding. It comes back beside the trades, and the reader decides where it goes.
+    if (derived || (contract && !get('isin'))) return { row, why: contract ? 'a future or an option' : 'commodity contracts and unknown names of contracts are left out', ...(contract && day && ['buy', 'sell'].includes(kind) && number ? { contract: { row, account: get('account').slice(0, 40) || account, day, side: kind === 'sell' || number < 0 ? 'sell' : 'buy', symbol: get('symbol').toUpperCase(), expiry: readDay(get('expiry'), order), qty: Math.abs(number), price: Math.abs(readNumber(get('price')) ?? (readNumber(get('amount')) ?? NaN) / number), charges: readNumber(get('charges')), trade: get('trade') } } : {}) };
     if (!day) return { row, why: `can't read the date "${get('day').slice(0, 30)}"` };
     if (!kind) return { row, why: `can't tell what "${get('kind').slice(0, 30)}" is` };
     const amount = readNumber(get('amount')), money = ['charge', 'deposit', 'withdraw'].includes(kind), qty = money ? 1 : Math.abs(number ?? 0) || (kind === 'dividend' ? 1 : 0), price = readNumber(get('price')) ?? (amount !== null && qty ? Math.abs(amount) / qty : null);

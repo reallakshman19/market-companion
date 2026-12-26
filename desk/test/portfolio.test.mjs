@@ -55,7 +55,7 @@ test('files: dates, words and numbers the way brokers write them', () => {
   assert.deepEqual(['B', 'buy', 'Purchase - Systematic', 'SIP Instalment 4', 'Redemption', 'SELL', 'IDCW payout', 'IDCW Reinvestment', 'Money in', 'zzz'].map(readKind), ['buy', 'buy', 'buy', 'sip', 'sell', 'sell', 'dividend', 'buy', 'deposit', null]);
   const file = readFile('tradebook.csv', 'Client ID,AB1234\n\nsymbol,isin,trade_date,exchange,segment,trade_type,quantity,price\nINFY,INE009A01021,2026-02-03,NSE,EQ,buy,10,"1,500.50"\nINFY,INE009A01021,2026-02-03,NSE,EQ,buy,30,1502\nNIFTY26FEBFUT,,2026-02-03,NFO,FO,buy,75,24000\nINFY,INE009A01021,bad,NSE,EQ,sell,1,1\n');
   assert.equal(file.what, 'csv'); assert.deepEqual([file.map.symbol, file.map.isin, file.map.day, file.map.kind, file.map.qty, file.map.price], [0, 1, 2, 5, 6, 7]);
-  const rows = csvRows(file, { map: file.map }), good = rows.filter(item => !item.why); assert.equal(good.length, 2); assert.match(rows[2].why, /futures/); assert.match(rows[3].why, /can't read the date "bad"/);
+  const rows = csvRows(file, { map: file.map }), good = rows.filter(item => !item.why); assert.equal(good.length, 2); assert.match(rows[2].why, /future/); assert.equal(rows[2].contract.symbol, 'NIFTY26FEBFUT'); assert.match(rows[3].why, /can't read the date "bad"/);
   const [joined] = joinFills(good.map(item => ({ ...item, key: INFY }))); assert.deepEqual([joined.qty, joined.fills], [40, 2]); near(joined.price, (15_005 + 45_060) / 40);
   for (const [text, words] of [['', /empty/], ['{"a":1}', /something else/], ['a,b\n1,2', /No line with headings/], ['{"format":"nw-market-workspace-backup-v1","sha256":"0","payload":{}}', /check number/]]) assert.throws(() => readFile('x', text), words);
 });
