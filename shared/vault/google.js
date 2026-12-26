@@ -14,6 +14,8 @@ export function createGoogle({ token, fetchImpl = fetch }) {
     const said = await reply.json().then(value => value?.error?.message ?? '', () => ''), off = /has not been used|is disabled/i.test(said);
     throw Object.assign(new Error(off ? 'The Google Sheets API or the Google Drive API is not switched on yet in your Google project' : WORDS[reply.status] ?? `Google answered ${reply.status}`), { status: reply.status, said });
   }
+  /** Google refuses a range that starts below the last line of a tab. There is nothing there. */
+  const nothingThere = instead => error => { if (error.status === 400 && /exceeds grid limits/i.test(error.said)) return instead; throw error; };
   const values = (id, range) => `${SHEETS}/${id}/values/${encodeURIComponent(range)}`;
   const api = {
     /** The oldest one counts, so that two devices that start together agree. */
@@ -39,7 +41,7 @@ export function createGoogle({ token, fetchImpl = fetch }) {
       await ask(`${SHEETS}/${id}/values:batchUpdate`, { method: 'POST', body: { valueInputOption: 'RAW', data: missing.map(tab => ({ range: `${quoted(tab.title)}!A1`, values: tab.columns ? [tab.columns.map(([, heading]) => heading)] : RULES })) } });
     },
     /** Lines of a tab as they are kept, from line `from` on. */
-    read: async (id, tab, from = 1) => (await ask(`${values(id, `${quoted(TABS[tab].title)}!A${from}:Z`)}?valueRenderOption=UNFORMATTED_VALUE`)).values ?? [],
+    read: async (id, tab, from = 1) => (await ask(`${values(id, `${quoted(TABS[tab].title)}!A${from}:Z`)}?valueRenderOption=UNFORMATTED_VALUE`).catch(nothingThere({}))).values ?? [],
     /** Several tabs at once. */
     async readAll(id, tabs) { const query = new URLSearchParams({ valueRenderOption: 'UNFORMATTED_VALUE' }); for (const tab of tabs) query.append('ranges', `${quoted(TABS[tab].title)}!A1:Z`); return (await ask(`${SHEETS}/${id}/values:batchGet?${query}`)).valueRanges.map(range => range.values ?? []); },
     /** New lines below the last one, exactly as given: Google turns nothing into a date or a formula. */
@@ -47,7 +49,7 @@ export function createGoogle({ token, fetchImpl = fetch }) {
     /** A tab that only the app fills is written anew: first the new lines, then what is left below them goes. */
     async replace(id, tab, rows) {
       const cells = toCells(tab, rows); await ask(`${values(id, `${quoted(TABS[tab].title)}!A1`)}?valueInputOption=RAW`, { method: 'PUT', body: { values: [TABS[tab].columns.map(([, heading]) => heading), ...cells] } });
-      await ask(`${values(id, `${quoted(TABS[tab].title)}!A${cells.length + 2}:Z`)}:clear`, { method: 'POST', body: {} });
+      await ask(`${values(id, `${quoted(TABS[tab].title)}!A${cells.length + 2}:Z`)}:clear`, { method: 'POST', body: {} }).catch(nothingThere(null));
     },
     /** Lines that an older text had below the new one are emptied. */
     rules: (id, rules = RULES) => ask(`${values(id, `${quoted(TABS.rules.title)}!A1`)}?valueInputOption=RAW`, { method: 'PUT', body: { values: Array.from({ length: Math.max(90, rules.length) }, (_, at) => [0, 1, 2].map(column => rules[at]?.[column] ?? '')) } }),

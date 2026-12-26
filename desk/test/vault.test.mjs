@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fromCells, TABS, toCells } from '../../shared/vault/format.js';
 import { fromTrade, lastWords, toTrade, tradesOf, withoutNumbers } from '../../shared/vault/log.js';
+import { createGoogle } from '../../shared/vault/google.js';
 import { createBook } from '../../web/data/bookStore.js';
 import { CLIENT, madeUpGoogle, SECRET } from './madeUpGoogle.mjs';
 import { program } from './program.mjs';
@@ -111,6 +112,11 @@ test('the same inbox row taken on phone and PC while both were offline counts on
   google.cells('Inbox').push(...toCells('inbox', [{ id: 'I-1', made: '2026-12-26', by: 'dot', act: 'buy', name: 'Infosys', qty: 7, price: 150, currency: 'INR', day: '2026-12-02', state: 'waiting' }])); await a.sync(); await p.sync(); assert.equal(p.book.get().waiting.length, 1);
   google.down(true); p.out(); p.book.take('I-1', '', { kind: 'buy', ...NAMED, account: 'Main', day: 20261202, qty: 7, price: 150, charges: null, note: '', bought: '', terms: null }); assert.equal((await a.ask('/inbox', { add: ['I-1'] })).added, 1); assert.equal(p.book.get().waiting.length, 0);
   google.down(false); await a.sync().catch(() => {}); await p.sync(); await a.sync(); await p.sync(); await a.sync(); await p.sync(); assert.deepEqual(deskQty(a), [7]); assert.deepEqual(p.qty(), [7]);
+});
+test('a tab that is exactly full, and a tab that got shorter, stop nothing', async t => {
+  const made = madeUpGoogle(), google = createGoogle({ token: async () => 'made-up-access', fetchImpl: made.fetchImpl }), id = await google.create(), rows = count => Array.from({ length: count }, (_, at) => ({ name: 'Sample ' + at, kind: 'share', qty: 1 }));
+  for (const count of [199, 200, 450, 3, 0]) { await google.replace(id, 'portfolio', rows(count)); assert.equal(made.tab('Portfolio').length, count + 1); }
+  assert.deepEqual(await google.read(id, 'book', 900), []); await assert.rejects(google.read('other', 'book'), /gone/);
 });
 test('a sheet in the trash is not written to, and a new one gets the whole book', async t => {
   const google = madeUpGoogle(), a = await desk(t, google), p = phone(google); await p.book.ready; await a.trade('buy', 10, 100); await a.sync(); await p.sync();
