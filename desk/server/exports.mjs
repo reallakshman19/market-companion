@@ -12,6 +12,8 @@ const refuse = (message, status = 400) => { throw Object.assign(new Error(messag
 const column = (label, get) => ({ label, get }), day = (label, get) => column(label, row => { const value = get(row); return value ? dayText(value) : null; });
 const fileName = text => text.toLowerCase().replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'table';
 
+/** The portfolio page remembers which account you look at. Its name stays here. */
+const withoutAccount = (kind, id, value) => { if (kind !== 'view' || id !== 'portfolio') return value; const { account: _, ...rest } = value; return rest; };
 export function createExports({ store, clock, scans, portfolio, folder }) {
   const settings = () => { const kept = store.doc('settings', 'exports') ?? {}; return { at: /^([01]\d|2[0-3]):[0-5]\d$/.test(kept.at) ? kept.at : USUAL_EXPORTS.at, kind: kept.kind === 'json' ? 'json' : 'csv', tables: Array.isArray(kept.tables) ? kept.tables.map(String) : [] }; };
   const fromScan = ({ columns, labels = {}, ...scan }) => {
@@ -20,7 +22,7 @@ export function createExports({ store, clock, scans, portfolio, folder }) {
   };
   const TABLES = {
     holdings: ['Holdings', () => ({ rows: portfolio.overview().holdings, columns: [column('Holding', row => row.symbol), column('Name', row => row.name), column('Group', row => row.mix), column('Accounts', row => row.accounts.join(', ')), column('Quantity', row => row.qty), column('Paid each', row => row.average), column('Paid', row => row.paid), column('Price', row => row.price), column('Value', row => row.value), column('Gain', row => row.gain), column('Yearly return, %', row => (row.xirr === null ? null : row.xirr * 100)), column('Dividends', row => row.dividends)] })],
-    trades: ['Trades', () => ({ rows: portfolio.trades(), columns: [day('Date', row => row.day), column('What', row => row.kind), column('Holding', row => row.symbol), column('Key', row => row.key), column('Quantity', row => row.qty), column('Price', row => row.price), column('Charges', row => row.charges), column('Account', row => row.account), column('Note', row => row.note)] })],
+    trades: ['Trades', () => ({ rows: portfolio.trades(), columns: [day('Date', row => row.day), column('What', row => row.kind), column('Holding', row => row.symbol), column('Key', row => row.key), column('Quantity', row => row.qty), column('Price', row => row.price), column('Charges', row => row.charges), column('Bought', row => row.bought), column('Account', row => row.account), column('Note', row => row.note)] })],
     gains: ['Gains from sales', () => ({ rows: portfolio.tax().sold, columns: [day('Sold', row => row.sold), column('Holding', row => row.symbol), day('Bought', row => row.bought), column('Quantity', row => row.qty), column('Cost', row => row.cost), column('Received', row => row.net), column('Gain', row => row.gain), column('Term', row => (row.long ? 'Long' : 'Short')), column('Rate, %', row => row.rate), column('Account', row => row.account)] })],
     navs: ['Fund NAVs, every live scheme', () => ({ rows: store.all('SELECT code,name,house,category,nav,day FROM schemes ORDER BY name'), columns: [column('Code', row => row.code), column('Fund', row => row.name), column('House', row => row.house), column('Kind', row => row.category), column('NAV', row => row.nav), day('NAV date', row => row.day)] })],
     flows: ['FII and DII', () => ({ rows: store.all('SELECT kind,day,buy,sell FROM flows ORDER BY day DESC,kind'), columns: [day('Day', row => row.day), column('Who', row => row.kind.split('|')[0].toUpperCase()), column('Where', row => row.kind.split('|').slice(1).join(' ')), column('Bought, Rs crore', row => row.buy), column('Sold, Rs crore', row => row.sell), column('Net, Rs crore', row => row.buy - row.sell)] })],
@@ -55,7 +57,7 @@ export function createExports({ store, clock, scans, portfolio, folder }) {
 
     /** Layouts, lists, columns, scans, alerts, goals, notes and settings. Never the token, trades or prices. */
     setup(kinds, alerts) {
-      return { format: SETUP, made: new Date(clock.now()).toISOString(), docs: [...kinds].flatMap(kind => store.docs(kind).map(({ id, savedAt: _, ...value }) => ({ kind, id, value }))), alerts: alerts.map(({ id, was: _, count: __, fired: ___, savedAt: ____, ...value }) => ({ id, value })) };
+      return { format: SETUP, made: new Date(clock.now()).toISOString(), docs: [...kinds].flatMap(kind => store.docs(kind).map(({ id, savedAt: _, ...value }) => ({ kind, id, value: withoutAccount(kind, id, value) }))), alerts: alerts.map(({ id, was: _, count: __, fired: ___, savedAt: ____, ...value }) => ({ id, value })) };
     },
     readSetup(text) {
       let file = null; try { file = JSON.parse(text); } catch { /* answered below */ }

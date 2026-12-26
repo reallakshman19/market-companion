@@ -2,7 +2,7 @@
 /** Prices a holding again from the live line. The server says which prices make it up, for example gold by weight. */
 export function liveHoldings(holdings, quote) {
   const rows = holdings.map(row => {
-    const quotes = row.feed?.keys.length ? row.feed.keys.map(quote) : null, whole = quotes?.every(item => item?.ltp > 0), of = name => quotes.reduce((all, item) => all * item[name], row.feed.times);
+    const quotes = row.feed?.keys.length && !row.typed?.currency ? row.feed.keys.map(quote) : null, whole = quotes?.every(item => item?.ltp > 0), of = name => quotes.reduce((all, item) => all * item[name], row.feed.times);
     const price = whole ? of('ltp') : row.price, prev = whole ? (quotes.every(item => item.prev > 0) ? of('prev') : null) : row.prev, value = price === null || row.broken ? null : row.qty * price;
     return { ...row, price, prev, value, gain: value === null || row.paid === null ? null : value - row.paid, gainShare: value === null || !(row.paid > 0) ? null : (value / row.paid - 1) * 100, move: prev > 0 && price ? (price / prev - 1) * 100 : null, today: prev > 0 && value !== null ? row.qty * (price - prev) : null };
   });

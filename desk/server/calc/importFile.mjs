@@ -19,14 +19,16 @@ export const COLUMNS = Object.freeze({
   qty: ['quantity', 'qty', 'units', 'shares', 'traded qty', 'filled quantity', 'no of shares', 'number'],
   price: ['price', 'trade price', 'average price', 'avg price', 'avg trade price', 'nav', 'rate', 'price per unit', 'market rate'],
   amount: ['amount', 'value', 'trade value', 'net amount', 'transaction amount', 'net total'], charges: ['charges', 'fee', 'fees', 'total charges', 'brokerage', 'stamp duty'],
-  exchange: ['exchange', 'exch'], segment: ['segment', 'instrument type'], account: ['account', 'portfolio'], note: ['note', 'notes', 'remarks'],
+  exchange: ['exchange', 'exch'], segment: ['segment', 'instrument type'], bought: ['bought'], account: ['account', 'portfolio'], note: ['note', 'notes', 'remarks'],
 });
 const NEEDED = ['day', 'kind', 'qty'];
+/** A list of holdings has names and quantities, but no buy or sell. */
+const OWN = 'That is a list of what you own, not of trades. Open it under Portfolio > Add what I own';
 
 export function readFile(name, text) {
   const clean = String(text ?? '').replace(/^\uFEFF/, ''); if (!clean.trim()) refuse('That file is empty');
   if (/^\s*[{[]/.test(clean)) return readJson(clean);
-  if (/\0|^PK/.test(clean.slice(0, 400))) refuse('That is an Excel file. Save it as CSV first');
+  if (/\0|^PK/.test(clean.slice(0, 400))) refuse('That file has no text in it. Choose the CSV or Excel file itself');
   return { what: 'csv', name, ...readCsv(clean) };
 }
 function readJson(text) {
@@ -77,6 +79,7 @@ function readCsv(text) {
   // Brokers put a few lines about you above the real headings.
   const known = new Set(Object.values(COLUMNS).flat()), at = table.slice(0, 40).findIndex(row => row.filter(cell => known.has(plain(cell))).length >= 3);
   if (at < 0) refuse('No line with headings such as Date, Symbol, Quantity and Price was found');
+  if (guess(table[at]).kind === undefined && guess(table[at]).qty !== undefined && guess(table[at]).day === undefined) refuse(OWN);
   const headers = table[at].map(cell => String(cell).trim()), rows = table.slice(at + 1).filter(row => row.length >= Math.min(headers.length, 3));
   if (!rows.length) refuse('That file has headings but no rows');
   return { headers, table: rows, map: guess(headers), order: dateOrder(rows, guess(headers).day) };
@@ -114,6 +117,7 @@ export function readKind(text) {
   if (/^(s|sell|sold|sale)\b|redempt|redeem|switch out|systematic withdrawal|\bswp\b/.test(word)) return 'sell';
   if (/dividend|idcw|payout/.test(word)) return 'dividend';
   if (/^(b|buy|bought|purchase|additional|allot\w*)\b|purchase|switch in|\bnfo\b|\bipo\b/.test(word)) return 'buy';
+  if (/^(?:held|hold)$/.test(word)) return 'hold';
   if (/bonus/.test(word)) return 'bonus'; if (/split|sub division/.test(word)) return 'split';
   if (/money in|deposit|payin|pay in|funds added/.test(word)) return 'deposit'; if (/money out|withdraw/.test(word)) return 'withdraw';
   return /charge|fee|brokerage|tax/.test(word) ? 'charge' : null;
@@ -132,9 +136,9 @@ export function csvRows({ headers, table }, { map, order = 'DMY', account = 'Mai
     if (!kind) return { row, why: `can't tell what "${get('kind').slice(0, 30)}" is` };
     const amount = readNumber(get('amount')), money = ['charge', 'deposit', 'withdraw'].includes(kind), qty = money ? 1 : Math.abs(number ?? 0) || (kind === 'dividend' ? 1 : 0), price = readNumber(get('price')) ?? (amount !== null && qty ? Math.abs(amount) / qty : null);
     if (!qty) return { row, why: 'has no quantity' };
-    if (price === null && !['split', 'bonus'].includes(kind)) return { row, why: 'has no price' };
+    if (price === null && !['split', 'bonus', 'hold'].includes(kind)) return { row, why: 'has no price' };
     const fee = readNumber(get('charges'));
-    return { row, account: get('account').slice(0, 40) || account, day, kind: kind === 'buy' && number < 0 ? 'sell' : kind, qty, price: price === null ? null : Math.abs(price), charges: fee === null ? (charges === 'none' ? 0 : null) : Math.abs(fee), note: get('note').slice(0, 280), said: money ? null : { key: get('key'), isin: get('isin').toUpperCase(), code: get('code'), symbol: get('symbol'), exchange: get('exchange').toUpperCase() } };
+    return { row, ...(kind === 'hold' ? { bought: get('bought') } : {}), account: get('account').slice(0, 40) || account, day, kind: kind === 'buy' && number < 0 ? 'sell' : kind, qty, price: price === null ? null : Math.abs(price), charges: fee === null ? (charges === 'none' ? 0 : null) : Math.abs(fee), note: get('note').slice(0, 280), said: money ? null : { key: get('key'), isin: get('isin').toUpperCase(), code: get('code'), symbol: get('symbol'), exchange: get('exchange').toUpperCase() } };
   });
 }
 /** Many small fills of one order become one row at their average price. Returns and tax stay the same. */

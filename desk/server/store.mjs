@@ -35,6 +35,9 @@ const MIGRATIONS = [`
   ALTER TABLE trades ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;
 `, `
   ALTER TABLE schemes ADD COLUMN isin2 TEXT;
+`, `
+  ALTER TABLE trades ADD COLUMN bought TEXT NOT NULL DEFAULT '';
+  ALTER TABLE trades ADD COLUMN terms TEXT;
 `];
 export const SCHEMA = MIGRATIONS.length;
 
@@ -43,6 +46,11 @@ const open = file => {
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA busy_timeout = 4000;');
   const version = db.prepare('PRAGMA user_version').get().user_version;
   if (version > SCHEMA) { db.close(); throw new Error('This data was written by a newer Market_Desk. Update the app first'); }
+  // An older Market_Desk can't open the data after this, so a copy of it as it was stays in the backups.
+  if (version > 0 && version < SCHEMA) {
+    const folder = path.join(path.dirname(file), 'backups'), copy = path.join(folder, `market-b-before-update-${version}.sqlite`);
+    try { fs.mkdirSync(folder, { recursive: true }); if (!fs.existsSync(copy)) db.prepare('VACUUM INTO ?').run(copy); } catch { fs.rmSync(copy, { force: true }); }
+  }
   for (let step = version; step < SCHEMA; step += 1) {
     db.exec('BEGIN');
     try { db.exec(MIGRATIONS[step]); db.exec(`PRAGMA user_version = ${step + 1}`); db.exec('COMMIT'); }
