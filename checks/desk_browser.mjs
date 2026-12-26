@@ -22,6 +22,7 @@ import { madeUpMarket, START } from '../desk/test/madeUpMarket.mjs';
 import { CLIENT, madeUpGoogle, SECRET } from '../desk/test/madeUpGoogle.mjs';
 import { createGoogleKey } from '../desk/server/vault.mjs';
 import { toCells } from '../shared/vault/format.js';
+import { dematPages, notePages } from '../desk/test/notePdf.mjs';
 import { FLEXI, makePdf, PAYER, statementPages } from '../desk/test/statementPdf.mjs';
 
 const option = name => { const at = process.argv.indexOf('--' + name); return at > 0 ? process.argv[at + 1] : null; };
@@ -352,6 +353,15 @@ async function own(browser, run) {
     await dialog.getByLabel('Password of the file').fill('Secret-word-7'); await dialog.getByRole('button', { name: 'Open it' }).click(); await until(async () => /was checked and adds up/.test(await dialog.innerText()), 'the check'); assert.match(await dialog.innerText(), /2 funds in 1 folio/); assert.match(await dialog.innerText(), /1 transaction that the fund house reversed/); assert.ok(!BROKEN.test(await dialog.innerText())); await shot(page, 'own-statement');
     const before = app.portfolio.trades().length; await dialog.getByRole('button', { name: 'Add 7 rows' }).click(); await until(() => app.portfolio.trades().length === before + 7, 'the rows'); page.off('request', note);
     assert.ok(said.some(text => text.includes('INF123A01AB7'))); for (const secret of ['Secret-word-7', 'nonsense', 'ABCDE1234F', 'someone@example', 'Someone Invented']) assert.ok(!said.some(text => text.includes(secret)), secret + ' left the page');
+  });
+  await step('a contract note and the monthly statement of all demat accounts are opened with their password', async () => {
+    const said = [], note = request => said.push(request.postData() ?? ''), before = app.portfolio.trades().length; page.on('request', note);
+    await go('tab=portfolio&sub=trades'); await settled(page); await page.getByRole('button', { name: /^Import( a file)?$/ }).click(); await dialog.getByLabel('File to import').setInputFiles({ name: 'note.pdf', mimeType: 'application/pdf', buffer: makePdf(notePages([['B', 'INFY', 'INE009A01021', 7, 1520.5], ['B', 'INFY', 'INE009A01021', 4, 1521]], { day: '18/12/2026' }).pages, 'ABCDE1234F') });
+    await until(async () => /This file has a password/.test(await dialog.innerText()), 'the question'); await dialog.getByLabel('Password of the file').fill('ABCDE1234F'); await dialog.getByRole('button', { name: 'Open it' }).click(); await until(async () => /CNT-26\/27-1234567/.test(await dialog.innerText()), 'the note'); assert.ok(!BROKEN.test(await dialog.innerText())); await shot(page, 'own-note');
+    await dialog.getByRole('button', { name: /^Add 1 row/ }).click(); await until(() => app.portfolio.trades().length === before + 1, 'the trade'); assert.equal(app.portfolio.trades().find(row => /CNT-26/.test(row.note ?? ''))?.qty, 11);
+    await go('tab=portfolio&sub=own'); await settled(page); await page.getByLabel('File with what you own').setInputFiles({ name: 'cas.pdf', mimeType: 'application/pdf', buffer: makePdf(dematPages([{ broker: 'ZERODHA BROKING LIMITED', kind: 'CDSL', shares: [['INE467B01029', 'TATA CONSULTANCY SERVICES LTD', 5, 3900.25]] }], [], { extra: [['INE999A01011', 'PLEDGED THINGS LTD', '7.000', '33.00', '999.00']] }).pages, 'ABCDE1234F') });
+    await until(async () => /This file has a password/.test(await words()), 'the second question'); await page.getByLabel('Password of the file').fill('ABCDE1234F'); await button('Open it').click(); await until(async () => /1 holdings? came from the statement/.test(await words()) && /1 of 1 row is ready/.test(await words()), 'the holdings'); assert.match(await words(), /Not read, because the numbers don.t fit together: PLEDGED/); assert.equal(await page.getByLabel('Held as of').inputValue(), '2026-11-30'); await shot(page, 'own-demat');
+    page.off('request', note); for (const secret of ['ABCDE1234F', 'Someone Invented']) assert.ok(!said.some(text => text.includes(secret)), secret + ' left the page');
   });
   await step('a bank transfer is set against the rate of its day', async () => {
     await go('tab=currency&sub=converter'); await settled(page); await page.getByLabel('Amount', { exact: true }).fill('250'); await until(async () => /59,4\d\d/.test(await page.locator('.ms-big').innerText()), 'the sum');

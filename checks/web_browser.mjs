@@ -18,6 +18,8 @@ import fs from 'node:fs';
 import { chromium } from 'playwright';
 import { CLIENT, madeUpGoogle } from '../desk/test/madeUpGoogle.mjs';
 import { toCells } from '../shared/vault/format.js';
+import { notePages } from '../desk/test/notePdf.mjs';
+import { makePdf } from '../desk/test/statementPdf.mjs';
 
 const option = name => { const at = process.argv.indexOf('--' + name); return at > 0 ? process.argv[at + 1] : null; };
 const SHOTS = option('shots'), ONLY = option('only');
@@ -486,6 +488,28 @@ async function checkBook(browser) {
   if (errors.length) problems.push('portfolio: ' + errors[0]); await context.close(); return problems;
 }
 
+/** The share button of Android, with the real service worker: a file arrives, is read here, and its trades wait in the inbox. */
+async function checkShare(browser) {
+  const { context, page, errors } = await open(browser, SIZES[0], replies(), true), problems = [], words = () => page.locator('body').innerText(), sent = [];
+  const until = async (what, pattern) => { for (let turn = 0; turn < 100; turn += 1) { if (pattern.test((await words()).replace(/\s+/g, ' '))) return; await page.waitForTimeout(100); } throw new Error(`share: ${what}. The page says: ${(await words()).replace(/\s+/g, ' ').slice(0, 400)}`); };
+  context.on('request', request => sent.push(`${request.url()} ${request.postData()?.slice(0, 2_000) ?? ''}`));
+  await page.goto(BASE + '#/market-s', { waitUntil: 'domcontentloaded' }); await settled(page); await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 15_000 });
+  const share = async (name, mimeType, buffer) => {
+    await page.evaluate(() => { document.querySelector('#made-up-share')?.remove(); document.body.insertAdjacentHTML('beforeend', '<form id="made-up-share" method="post" action="share" enctype="multipart/form-data"><input type="file" name="files" multiple></form>'); });
+    await page.locator('#made-up-share input').setInputFiles(name ? { name, mimeType, buffer } : []); await Promise.all([page.waitForURL(/#\/shared/), page.evaluate(() => document.querySelector('#made-up-share').submit())]);
+  };
+  const note = makePdf(notePages([['B', 'INFY', 'INE009A01021', 10, 1520.5], ['B', 'INFY', 'INE009A01021', 5, 1521], ['S', 'UNHEARD OF LTD', 'INE999A01011', 3, 390.25]], { day: '21/12/2026' }).pages, 'ABCDE1234F');
+  await share('note.pdf', 'application/pdf', note); await until('no question for the password', /This file has a password/); await page.getByLabel('Password of the file').fill('wrong'); await page.getByRole('button', { name: 'Open it' }).click(); await until('the wrong password is not refused', /does not open this file/);
+  await page.getByLabel('Password of the file').fill('ABCDE1234F'); await page.getByRole('button', { name: 'Open it' }).click(); await until('the note was not read', /Contract note of .*21 Dec.*, Zerodha: 2 trades wait in the inbox\./); if (SHOTS) await page.screenshot({ path: `${SHOTS}/share.png` });
+  await page.reload({ waitUntil: 'domcontentloaded' }); await until('the file stays on the device after it was read', /No file arrived/); if (await page.evaluate(async () => { for (const name of await caches.keys()) if (/-shared$/.test(name) && (await (await caches.open(name)).keys()).length) return true; return false; })) problems.push('share: the file is still kept');
+  await share('trades.csv', 'text/csv', Buffer.from('symbol,isin,trade_date,trade_type,quantity,price\nINFY,INE009A01021,2026-12-21,buy,10,1520.5\nINFY,INE009A01021,2026-12-21,buy,5,1521\nTCS,INE467B01029,2026-12-21,sell,2,3000\n')); await until('the same trade in a table is new', /1 trade waits in the inbox\. 1 was here before\./);
+  await share('x.pdf', 'application/pdf', Buffer.from('%PDF-1.4 nothing')); await until('a damaged file is not named', /That PDF is damaged/);
+  await page.getByRole('link', { name: 'To the inbox' }).click(); await until('the inbox does not hold them', /Bought INFY 15 .*from a file.*Contract note.*Sold UNHEARD OF LTD.*TCS/); if (SHOTS) await page.screenshot({ path: `${SHOTS}/share-inbox.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Add', exact: true }).first().click(); await until('the first row stays', /^(?![\s\S]*Bought INFY)[\s\S]*Sold UNHEARD/); await share('note.pdf', 'application/pdf', note); await page.getByLabel('Password of the file').fill('ABCDE1234F'); await page.getByRole('button', { name: 'Open it' }).click(); await until('a file shared twice counts twice', /all 2 trades were here before/i);
+  for (const secret of ['ABCDE1234F', 'Someone Invented', 'INE999A01011']) if (sent.some(text => text.includes(secret))) problems.push(`share: ${secret} left the page`);
+  if (errors.length) problems.push('share: ' + errors[0]); await context.close(); return problems;
+}
+
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort', '--base', '/'], { stdio: 'ignore' });
 let browser;
 try {
@@ -502,6 +526,7 @@ try {
   if (!ONLY || ONLY === 'gone') jobs.push(...[SIZES[0], SIZES[3]].map(size => () => checkGone(browser, size)), () => checkReopen(browser));
   if (!ONLY || ONLY === 'shared') jobs.push(() => checkShared(browser));
   if (!ONLY || ONLY === 'book') jobs.push(() => checkBook(browser));
+  if (!ONLY || ONLY === 'share') jobs.push(() => checkShare(browser));
   if (!ONLY || ONLY === 'settings') jobs.push(() => checkSettings(browser));
   // Four windows at a time.
   const problems = [], queue = [...jobs];
@@ -509,7 +534,7 @@ try {
   await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) problems.push(...await run(queue.shift())); }));
   for (const problem of problems) console.error('FAIL ' + problem);
   assert.equal(problems.length, 0, `${problems.length} problems`);
-  console.log(`Market_Web browser check passed: ${VIEWS.length} views at ${SIZES.length} sizes, 5 kinds of source failure, provider boxes, all providers gone, offline, opened again offline, shared lists, the portfolio with Google, settings.`);
+  console.log(`Market_Web browser check passed: ${VIEWS.length} views at ${SIZES.length} sizes, 5 kinds of source failure, provider boxes, all providers gone, offline, opened again offline, shared lists, the portfolio with Google, the share button, settings.`);
 } finally {
   await browser?.close();
   server.kill();

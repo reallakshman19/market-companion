@@ -1,6 +1,8 @@
 /** Contract notes and the statements of NSDL and CDSL, as files the test writes itself. Nothing in them is real. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createBook } from '../../web/data/bookStore.js';
+import { readShared } from '../../shared/files/toInbox.js';
 import { readStatement } from '../page/statementFile.js';
 import { dematPages, notePages } from './notePdf.mjs';
 import { program } from './program.mjs';
@@ -21,6 +23,10 @@ test('futures and options are counted and left out, and costs that don\'t fit ar
   const mixed = await note(TRADES, { options: [['B', 'NIFTY26DEC24500CE', null, 75, 120.5]] }); assert.equal(mixed.rows.length, 3); assert.equal(mixed.about.left, 1); assert.ok(mixed.rows.every(row => row.charges === null)); await assert.rejects(note([], { options: [['B', 'NIFTY26DEC24500CE', null, 75, 120.5]] }), /futures and options/);
   const odd = await note(TRADES, { off: 40 }); assert.equal(odd.about.charges, null); assert.ok(odd.rows.every(row => row.charges === null)); await assert.rejects(note([]), /No trades/);
 });
+test('a name that runs into the next column is read, and a trade that can\'t be read is named', async () => {
+  const long = await note([...TRADES, ['S', 'UNHEARD OF LTD', 'INE999A01011', 3, 390.25]]); assert.equal(long.rows.length, 4); assert.equal(long.rows[3].said.symbol, 'UNHEARD OF LTD'); assert.equal(long.about.whole, true);
+  const odd = await note([...TRADES, ['?', 'STRANGE', 'INE999A01011', 3, 390.25]]); assert.equal(odd.rows.length, 3); assert.equal(odd.about.bad.length, 1); assert.match(odd.about.bad[0], /STRANGE/); assert.equal(odd.about.charges, null);
+});
 test('the monthly statement lists every account and fund once, and names what it cannot read', async () => {
   const made = dematPages([{ broker: 'ZERODHA BROKING LIMITED', kind: 'CDSL', shares: [['INE009A01021', 'INFOSYS LIMITED', 120, 1520.5], ['INE467B01029', 'TATA CONSULTANCY SERVICES LTD', 5, 3900.25]] }, { broker: 'EXAMPLE BANK LIMITED', shares: [['INE009A01021', 'INFOSYS LIMITED', 1300, 1520.5]] }], [['INF123A01AB7', 'Example Flexi Cap Fund', '123456789', 2340.553, 41.2235, 88.1234], ['INF123A01AB7', 'Example Flexi Cap Fund', '987654321', 100, 40, 88.1234]], { extra: [['INE999A01011', 'PLEDGED THINGS LTD', '7.000', '33.00', '999.00']] });
   const found = await readStatement(makePdf(made.pages, 'ABCDE1234F'), 'ABCDE1234F'); assert.equal(found.demat, true); assert.equal(found.asOf, '2026-11-30');
@@ -36,4 +42,11 @@ test('the same trade by mail, as a file and by hand counts once', async t => {
   const { key } = app.portfolio.trades().find(row => row.kind === 'sell'); await ask('/trades', { kind: 'buy', key, qty: 20, price: 3500, day: 20261201, account: 'Main' });
   await ask('/trades', { kind: 'sell', key, qty: 1, price: 3950, day: 20261221, account: 'Main' }); const late = await open('late.pdf', JSON.stringify(await note([['S', 'TCS', 'INE467B01029', 1, 3950], ['S', 'TCS', 'INE467B01029', 1, 3950]], { day: '21/12/2026', number: 'CNT-26/27-7654321' })), 'Zerodha');
   assert.deepEqual([late.count, late.held], [1, 0], 'two equal fills are one sale of two, which is not the one typed by hand'); const single = await open('single.pdf', JSON.stringify(await note([['S', 'TCS', 'INE467B01029', 1, 3950]], { day: '21/12/2026', number: 'CNT-26/27-7654322' })), 'Zerodha'); assert.deepEqual([single.count, single.held, single.twins], [1, 1, ['Main']]);
+});
+test('a file shared with the phone fills its inbox once, whatever kind of file brings the trade', async () => {
+  const pdf = makePdf(notePages(TRADES).pages), read = (bytes, name = 'file') => readShared({ name, bytes: new Uint8Array(bytes) }), first = await read(pdf), csv = await read(Buffer.from('symbol,isin,trade_date,trade_type,quantity,price\nINFY,INE009A01021,24-12-2026,B,15,1520.6666667\nTCS,INE467B01029,24-12-2026,S,3,3900.25\n'), 'book ABCDE1234F 123456789012.csv');
+  assert.deepEqual(first.rows.map(row => [row.act, row.name, row.isin, row.qty, row.day, row.account, row.by]), [['buy', 'INFY', 'INE009A01021', 15, '2026-12-24', 'Zerodha', 'file'], ['sell', 'TCS', 'INE467B01029', 3, '2026-12-24', 'Zerodha', 'file']]); assert.equal(csv.rows[1].id, first.rows[1].id); assert.equal(csv.rows[0].id, first.rows[0].id); assert.ok(!/ABCDE1234F|123456789012|nvented/.test(JSON.stringify([csv, first])));
+  const kept = { rows: [], notes: {} }, storage = { load: async () => kept, putRows: async rows => { kept.rows.push(...rows); }, putNotes: async notes => { kept.notes = notes; } }, book = createBook({ storage, key: { client: () => null, ready: () => false } }); await book.ready;
+  assert.equal(book.receive(first.rows), 2); assert.equal(book.receive(csv.rows), 0); assert.equal(book.get().waiting.length, 2); book.leave(first.rows[0]); assert.equal(book.get().waiting.length, 1); assert.equal(book.receive(first.rows), 0, 'what was left out stays out');
+  for (const [text, pattern] of [['', /empty/], ['{"a":1}', /copy made by this app/], ['Symbol,Quantity,Average price\nINFY,3,5\n', /what you hold.*on your PC/], ['hello there', /No line with headings/]]) await assert.rejects(read(Buffer.from(text)), pattern); await assert.rejects(read(makePdf(dematPages([{ broker: 'X', shares: [['INE009A01021', 'INFOSYS LIMITED', 1, 5]] }]).pages)), /what you hold/);
 });

@@ -15,14 +15,19 @@ const refuse = message => { throw Object.assign(new Error(message), { status: 40
 const dayOf = text => { const parts = /(\d{1,2})[-/ ]([A-Za-z]{3}|\d{1,2})[A-Za-z]*[-/ ,]+(\d{4})/.exec(text ?? ''); if (!parts) return null; const month = Number(parts[2]) || MONTHS.indexOf(parts[2].toLowerCase()) + 1; return month >= 1 && month <= 12 ? Number(parts[3]) * 10_000 + month * 100 + Number(parts[1]) : null; };
 export const isNote = text => /contract\s+note/i.test(text) && /trade\s+date/i.test(text);
 
+/** A long name can run into the letter for buy or sell behind it. The ISIN shows where the name ends. */
+const apart = line => ({ ...line, words: line.words.flatMap(word => { const parts = /^(.*\bIN[EF90][0-9A-Z]{8}\d)(B|S|BUY|SELL)$/i.exec(word.text); if (!parts) return [word]; const cut = word.from + (word.to - word.from) * parts[1].length / word.text.length; return [{ ...word, text: parts[1], to: cut }, { ...word, text: parts[2], from: cut }]; }) });
+
 export function readNote(pages) {
-  const lines = pages.flatMap(linesOf), text = lines.map(line => line.text).join('\n'); if (!isNote(text)) refuse('That is not a contract note');
+  const lines = pages.flatMap(linesOf).map(apart), text = lines.map(line => line.text).join('\n'); if (!isNote(text)) refuse('That is not a contract note');
   const day = dayOf(/trade\s+date\s*:?\s*([^\n]{8,24})/i.exec(text)?.[1]) ?? refuse('No trade date was found on that contract note'), number = /contract\s+note\s+(?:no|number)\.?\s*:?\s*([\w/-]{3,40})/i.exec(text)?.[1] ?? null, broker = BROKERS.find(name => new RegExp(`\\b${name}\\b`, 'i').test(text)) ?? 'Main';
   const rows = [], bad = [], numbers = new Set(); let derived = false, left = 0;
   lines.forEach((line, at) => {
     if (!line.words.some(word => NUMBER.test(word.text)) || /^(?:NSE|BSE|MCX)\b.*(?:market|derivative|segment|normal)/i.test(line.text)) { if (DERIVED.test(line.text) && /NSE|BSE|MCX|segment/i.test(line.text)) derived = true; else if (/capital\s+market|\bcash\b|\bequity\s+segment/i.test(line.text)) derived = false; }
-    const side = line.words.findIndex(word => SIDE.test(word.text)); if (side < 1) return;
-    const after = line.words.slice(side + 1).filter(word => NUMBER.test(word.text)).map(word => word.text), figures = after.map(signed).map(Math.abs); if (figures.length < 3) return;
+    const side = line.words.findIndex(word => SIDE.test(word.text));
+    // A trade has its time or its ISIN, and several figures. Without a readable side it is named, not passed over.
+    if (side < 1) { if ((/\b\d{1,2}:\d{2}:\d{2}\b/.test(line.text) || ISIN.test(line.text)) && line.words.filter(word => /^\(?-?[\d,]*\.\d{2,}\)?$/.test(word.text)).length >= 2) bad.push(line.text.replace(/\b\d{5,}\b\s*/g, '').slice(0, 60)); return; }
+    const after = line.words.slice(side + 1).filter(word => NUMBER.test(word.text)).map(word => word.text), figures = after.map(signed).map(Math.abs); if (figures.length < 3) { if (/\b\d{1,2}:\d{2}:\d{2}\b/.test(line.text)) bad.push(line.text.replace(/\b\d{5,}\b\s*/g, '').slice(0, 60)); return; }
     // A description too long for its cell goes on in the lines right above and below, which hold no trade of their own.
     const around = [lines[at - 1], line, lines[at + 1], lines[at + 2]].filter(other => other && Math.abs(other.y - line.y) < 14 && (other === line || !other.words.some(word => SIDE.test(word.text)))).sort((a, b) => b.y - a.y), left_ = line.words[side].from, start = line.words.slice(0, side).findLast(word => /^\d{1,2}:\d{2}(?::\d{2})?$/.test(word.text))?.to ?? 0;
     const said = around.flatMap(other => other.words.filter(word => word.from >= start - 1 && word.to <= left_ + 1)).map(word => word.text).join(' '), isin = ISIN.exec(said)?.[0] ?? ISIN.exec(said.replace(/\s/g, ''))?.[0] ?? null, symbol = said.replace(isin ?? /$^/, '').replace(/\s*[-/]?\s*\b(?:EQ|BE|SM|ST|BZ|A|B|T|X|XT)\b\s*[/-]?\s*$/i, '').replace(/^[\s/-]+|[\s/-]+$/g, '').replace(/\s+/g, ' ').slice(0, 80);

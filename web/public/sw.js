@@ -1,10 +1,12 @@
-/* Lets Market_Web open without a connection. It keeps the page's own files, never figures. */
+/* Lets Market_Web open without a connection. It keeps the page's own files, never figures. A file that you share with
+   the app waits here until the page has opened, a moment later. The page then takes it out. */
 // CacheStorage is origin-wide, unlike service-worker registration scope.
 const SCOPE_PATH = new URL(self.registration.scope).pathname;
 const CACHE_PREFIX = 'market-app-scope-' + encodeURIComponent(SCOPE_PATH) + '-';
 const CACHE_NAME = CACHE_PREFIX + 'v1';
 // Program files carry a hash of their content in their name, so a kept copy can never be out of date.
 const PROGRAM_CACHE = CACHE_PREFIX + 'program-v1';
+const SHARED_CACHE = CACHE_PREFIX + 'shared';
 const PROGRAM_FILE = /\/assets\/[^/]+-[\w-]{8}\.(?:js|css|woff2?)$/;
 const PROGRAM_TYPE = /javascript|text\/css|font/i;
 const PROGRAM_FILES_KEPT = 300;
@@ -32,7 +34,7 @@ self.addEventListener('activate', (event) => {
     event.waitUntil((async () => {
         const cacheNames = await caches.keys();
         await Promise.all(cacheNames.map((cacheName) => {
-            if (cacheName.startsWith(CACHE_PREFIX) && cacheName !== CACHE_NAME && cacheName !== PROGRAM_CACHE) {
+            if (cacheName.startsWith(CACHE_PREFIX) && cacheName !== CACHE_NAME && cacheName !== PROGRAM_CACHE && cacheName !== SHARED_CACHE) {
                 return caches.delete(cacheName);
             }
             return Promise.resolve();
@@ -65,9 +67,30 @@ async function programFile(event) {
     return response;
 }
 
+/** Android's share button sends a file here. Nothing leaves the device: it is put aside, and the page opens. */
+async function takeShared(request) {
+    try {
+        const form = await request.formData();
+        const files = form.getAll('files').filter((item) => typeof item !== 'string' && item.size).slice(0, 10);
+        const text = ['title', 'text', 'url'].map((name) => form.get(name)).filter((item) => typeof item === 'string' && item.trim()).join('\n');
+        if (!files.length && text) files.push(new File([text], 'text.txt', { type: 'text/plain' }));
+        const cache = await caches.open(SHARED_CACHE);
+        await Promise.all((await cache.keys()).map((old) => cache.delete(old)));
+        await Promise.all(files.map((file, index) => cache.put(`${SCOPE_PATH}shared-${index}`, new Response(file, { headers: { 'X-Name': encodeURIComponent(file.name || '') } }))));
+    } catch {
+        // The page says that nothing arrived.
+    }
+    return Response.redirect(new URL('./#/shared?from=share', self.registration.scope).href, 303);
+}
+
 self.addEventListener('fetch', (event) => {
     const request = event.request;
     const url = new URL(request.url);
+
+    if (request.method === 'POST' && url.origin === self.location.origin && url.pathname === `${SCOPE_PATH}share`) {
+        event.respondWith(takeShared(request));
+        return;
+    }
 
     if (request.method !== 'GET') return;
     if (/(?:^|\/)(?:\.netlify|api)(?:\/|$)/i.test(url.pathname)) return;
