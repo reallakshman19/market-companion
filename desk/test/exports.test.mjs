@@ -21,6 +21,7 @@ test('tables go to files at their time, each day in its own folder', async t => 
 test('a set-up moves to another PC, without the token, trades or anything harmful', async t => {
   const { app, ask } = await program(t), other = await program(t);
   await ask('/docs/layout/mine', { name: 'Mine', panels: [] }, 'PUT'); await ask('/docs/scan/s1', { name: 'Mine', rule: 'CHANGE > 3', universe: 'all', columns: ['PRICE'] }, 'PUT'); await ask('/alerts/a1', { scope: 'symbol', target: INFY, rule: 'PRICE > 5000', repeat: 'once' }, 'PUT'); await ask('/trades', { kind: 'buy', key: INFY, day: '2026-02-03', qty: 10, price: 1500, account: 'Secret account' });
+  app.store.putDoc('view', 'portfolio', { account: 'Secret account', index: 'NSE_INDEX|Nifty 50' });
   const file = await ask('/setup'), text = JSON.stringify(file); assert.ok(!text.includes('Secret account')); assert.ok(!text.includes('made-up-token'));
   const taken = await other.ask('/setup', { text }); assert.equal(taken.alerts, 1); assert.deepEqual(taken.left, []); assert.equal(other.app.store.doc('layout', 'mine').name, 'Mine'); assert.equal(other.app.alerts.list()[0].rule, 'PRICE > 5000');
   file.docs.push({ kind: 'scan', id: 'bad', value: { name: 'x', rule: 'constructor.constructor("return 1")()', columns: [] } }, { kind: 'engine', id: 'x', value: {} }, { kind: 'view', id: '../x', value: {} });
