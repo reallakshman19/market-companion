@@ -21,7 +21,10 @@ import { createOptions } from './options.mjs';
 import { createPast } from './past.mjs';
 import { createPhone } from './phone.mjs';
 import { createPortfolio, docId } from './portfolio.mjs';
+import { createAnnouncements } from './announcements.mjs';
+import { createArchive } from './archive.mjs';
 import { createContracts } from './contracts.mjs';
+import { createRanking } from './ranking.mjs';
 import { createKite } from './kite.mjs';
 import { createMail, MAIL_SCOPE } from './mail.mjs';
 import { createVault } from './vault.mjs';
@@ -64,7 +67,9 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
   /** With nothing but price bars, the industries of the sector map are asked for too. */
   const board = createBoard({ clock, store, live, symbols, upstox, nse, history, tokens, extras: () => ['BSE_INDEX|SENSEX', ...SECTORS.map(name => symbols.indexByName(name)?.key).filter(Boolean)], log });
   const contracts = createContracts({ store, clock, live }), portfolio = createPortfolio({ store, clock, symbols, live, history, funds, fundBook, companies, contracts, onBook: () => vault?.changed(), log });
-  const vault = googleKey && createVault({ store, clock, symbols, key: googleKey, portfolio, live, docId, fetchImpl, log });
+  const vault = googleKey && createVault({ store, clock, symbols, key: googleKey, portfolio, live, docId, ranking: () => ranking, fetchImpl, log });
+  const archive = createArchive({ store, clock, health, fetchImpl }), announcements = createAnnouncements({ store, clock, symbols, health, fetchImpl });
+  const ranking = createRanking({ store, clock, live, symbols, history, companies, portfolio, fundBook, archive, announcements, onChange: () => vault?.nudge(), log });
   const kite = vault && createKite({ folder: paths.secrets, port: googleKey.port, clock, symbols, portfolio, vault, live, fetchImpl });
   const mail = vault && createMail({ folder: paths.secrets, key: googleKey.another({ name: 'gmail', scope: MAIL_SCOPE, unticked: 'The box for reading Gmail was not ticked. Sign in again and tick it' }), clock, store, vault, live, fetchImpl, log });
   const scans = createScans({ store, clock, live, symbols, board, history, ratios: companies.figures, mine: portfolio.keys });
@@ -241,6 +246,9 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
       { id: 'flows', label: 'FII and DII', at: ['18:45', '20:45'], days: 'trading', ready: hasToken, run: saveFlows },
       { id: 'ipos', label: 'IPO list', at: ['09:05', '13:05', '17:05'], days: 'all', ready: hasToken, run: saveIpos },
       { id: 'events', label: 'Dividends, splits and bonuses', at: ['07:40'], days: 'all', long: true, ready: () => symbols.count() > 1_000, run: () => companies.fillActions([...new Set([...listKeys(), ...order().slice(0, 700)])]) },
+      { id: 'announcements', label: 'What companies tell NSE', at: ['08:12', '10:12', '12:12', '14:12', '16:12', '18:12', '20:12', '22:12'], days: 'all', ready: () => symbols.count() > 1_000, run: announcements.refresh },
+      { id: 'archive', label: 'News archive', at: ['06:20', '12:20', '16:20', '21:40'], days: 'all', run: archive.refresh },
+      { id: 'ranking', label: 'Ranking', at: ['16:40', '22:20'], days: 'all', ready: () => symbols.count() > 1_000, run: ranking.run },
       { id: 'share-news', label: 'News on your shares', at: ['08:40', '11:00', '13:00', '15:00', '18:00'], days: 'all', ready: hasToken, run: saveShareNews },
       { id: 'rates-past', label: 'Currency rates since 1999', at: ['03:30'], days: 'all', run: () => world.loadLongHistory() },
       { id: 'exports', label: 'Tables to files', get at() { return [exports.settings().at]; }, days: 'trading', ready: () => exports.settings().tables.length > 0, why: 'Nothing chosen. Data > Export', run: () => exports.write() },
@@ -302,7 +310,7 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
   }
 
   const app = {
-    store, clock, health, upstox, nse, live, symbols, history, board, scans, alerts, phone, past, options, funds, fundBook, companies, portfolio, contracts, vault, kite, mail, googleKey, exports, shared, newer, world, jobs, tokens, paths, log,
+    store, clock, health, upstox, nse, live, symbols, history, board, scans, alerts, phone, past, options, funds, fundBook, companies, portfolio, contracts, vault, kite, mail, ranking, archive, announcements, googleKey, exports, shared, newer, world, jobs, tokens, paths, log,
     keepLists, knowNames, runBoard, backup, clean, fill,
     start() {
       live.start(); world.start(); jobs.start(); vault?.start(); mail?.start();
@@ -315,7 +323,7 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
     },
     async stop() {
       for (const timer of timers) { clearInterval(timer); clearTimeout(timer); }
-      vault?.end(); mail?.end(); timers.clear(); jobs.stop(); history.stopBackground(); companies.stop(); phone.stop(); world.stop(); await past.stop(); live.stop();
+      vault?.end(); mail?.end(); ranking.stop(); timers.clear(); jobs.stop(); history.stopBackground(); companies.stop(); phone.stop(); world.stop(); await past.stop(); live.stop();
       for (const [what, work] of [['Source times', health.save], ['Last prices', live.saveBook], ['The database', store.close]]) { try { work(); } catch (error) { log(`${what} at the end: ${error.message}`); } }
     },
     /** Day figures and price levels for one symbol. */

@@ -90,6 +90,8 @@ export function dividendsOf(actions, today) {
     .reduce((sum, row) => sum + row.amount * actions.filter(other => other.day > row.day && other.day <= today).reduce((factor, other) => factor * other.factor, 1), 0);
 }
 
+/** Points against a year ago, or against the oldest quarter that is held. */
+function changeOf(values) { const [quarter, now] = newest(values), held = Object.keys(values ?? {}).map(Number).sort((a, b) => a - b); return held.length > 1 ? now - (values[yearBack(quarter)] ?? values[held[0]]) : null; }
 /** `prices` are adjusted daily closes, oldest first. `day` is the day the ratios belong to. */
 export function figuresOf({ ratios = {}, income, quarters, balance, cash, owners, profile, actions } = {}, prices = [], day = null, today = null) {
   const own = name => ratios[name]?.own ?? null, sector = name => ratios[name]?.sector ?? null;
@@ -107,7 +109,7 @@ export function figuresOf({ ratios = {}, income, quarters, balance, cash, owners
     sales3y: growthOf(sales, before(income?.revenue, 3), 3), profit3y: growthOf(profit, before(income?.net_profit, 3), 3),
     liabilityRatio: assets > 0 && balance.total_liability?.[closed] !== undefined ? balance.total_liability[closed] / assets * 100 : null,
     cashToProfit: earned !== null && income?.net_profit?.[cashYear] > 0 ? earned / income.net_profit[cashYear] * 100 : null,
-    promoters: newest(owners?.promoters)[1], foreign, foreignChange: foreign !== null && quartersHeld.length > 1 ? foreign - earlier : null, funds: newest(owners?.mutual_funds)[1],
+    promoters: newest(owners?.promoters)[1], foreign, foreignChange: foreign !== null && quartersHeld.length > 1 ? foreign - earlier : null, promotersChange: changeOf(owners?.promoters), funds: newest(owners?.mutual_funds)[1],
     sector: profile?.sector ?? null, peMiddle: peRange?.middle ?? null, peLow: peRange?.low ?? null, peHigh: peRange?.high ?? null, pbMiddle: pbRange?.middle ?? null, pbLow: pbRange?.low ?? null, pbHigh: pbRange?.high ?? null, valuedSince: peRange?.since ?? null, earned: earnedNow, dividends: paid || null,
   };
 }

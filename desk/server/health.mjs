@@ -3,6 +3,7 @@ export const SOURCES = Object.freeze({
   'upstox-stream': ['Upstox stream', 'live prices, order book'], upstox: ['Upstox data', 'price history, options, companies'],
   nse: ['NSE\'s own service', 'prices without a token, index value, a second price history'], mfapi: ['MFapi', 'fund NAV'], amfi: ['AMFI', 'fund NAV when MFapi is down'], rates: ['Currency rates', 'Frankfurter, then two backups'],
   metals: ['Metals', 'gold-api, then a backup'], crypto: ['Crypto', 'Binance, then Coinbase'], economy: ['Economy', 'BIS and World Bank'], news: ['News', 'Pulse, Mint, BusinessLine, RBI'],
+  archive: ['Market_DB', 'the news archive'], announcements: ['NSE announcements', 'what companies tell the exchange'],
   shared: ['Shared lists', 'lists from family and friends'],
 });
 

@@ -145,3 +145,7 @@
 .mb-inbox-row p { margin: 0 0 4px; }
 .mb-inbox-row:last-child { border-bottom: 0; }
 .mb h3.mb-next { margin-top: 14px; }
+/* Ranking */
+.mb-ends { margin: 0; padding-left: 20px; display: grid; gap: 12px; }
+.mb-ends small { line-height: 1.5; }
+.mb-waits { margin: 0; padding-left: 18px; display: grid; gap: 8px; }

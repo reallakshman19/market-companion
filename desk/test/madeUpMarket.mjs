@@ -21,6 +21,10 @@ CHANGE > 2 and VOLUME_X > 2
 [Layout: Two charts]
 {"panels":[{"type":"chart","x":0,"y":0,"w":12,"h":14},{"type":"prices","x":12,"y":0,"w":99,"h":14,"title":"<b>x</b>","list":"their-list"}]}
 `;
+/** The news archive: two headlines a day, and one day that is missing. */
+const archiveDay = (day, today) => (!day || day > today || day === '2026-12-15' ? new Response('404: Not Found', { status: 404 }) : new Response([['Infosys wins large order from a made-up bank', 3, 'INFY'], ['SBI shares fall in made-up trade', -1, 'SBIN']].map(([title, tone, symbol], index) => JSON.stringify({ id: 'n' + (day.replaceAll('-', '') + index).padStart(10, '0'), at: `${day}T10:00+05:30`, title: `${title}, ${day}`, site: 'made-up.example', url: `https://made-up.example/${day}/${index}`, companies: [symbol], tone })).join('\n') + '\nnot json\n{"id":"x"}\n'));
+/** What companies tell the exchange, as NSE writes it: once as a paper, once as data. */
+const announcementFeed = () => `<rss><channel>${[['Infosys Limited', 'corporate/INFY_21122026101010_Order.pdf', 'Infosys Limited has informed the Exchange about Bagging/Receiving of orders/contracts', 'Bagging/Receiving of orders/contracts', '21-Dec-2026 10:10:10'], ['Infosys Limited', 'corporate/xbrl/X_1_WebXMLFile_20261221_101011.xml', 'Infosys Limited has informed the Exchange about Bagging/Receiving of orders/contracts (Sub-para 4-Para B)', 'Bagging/Receiving of orders/contracts (Sub-para 4-Para B)', '21-Dec-2026 10:12:00'], ['State Bank of India', 'corporate/SBIN_21122026111111_TW.pdf', 'State Bank of India has informed the Exchange regarding Trading Window closure', 'Trading Window', '21-Dec-2026 11:11:11'], ['Sample Company 3 Ltd.', 'corporate/xbrl/X_2_WebXMLFile_20261221_111213.xml', 'Resignation of M/s A &amp; B as statutory auditors of the company', 'Resignation of Statutory Auditors', '21-Dec-2026 11:12:13'], ['Nobody Knows Limited', 'corporate/NOBODY_21122026111111_x.pdf', 'x', 'Updates', '21-Dec-2026 11:11:11']].map(([title, link, text, subject, at]) => `<item><title>${title}</title><link>https://nsearchives.nseindia.com/${link}</link><description>${text} |SUBJECT: ${subject}</description><pubDate>${at}</pubDate></item>`).join('')}</channel></rss>`;
 const EXPIRIES = ['2026-12-29', '2027-01-05', '2027-01-28'].map(date => Date.parse(date + 'T18:29:59Z'));
 const NAMES = [['RELIANCE', 'Reliance Industries', 1200, 'INE002A01018'], ['INFY', 'Infosys', 1700, 'INE009A01021'], ['HDFCBANK', 'HDFC Bank', 1000, 'INE040A01034'], ['SBIN', 'State Bank of India', 800, 'INE062A01020'], ['TCS', 'Tata Consultancy Services', 3300, 'INE467B01029']];
 
@@ -198,6 +202,8 @@ export function madeUpMarket({ token, now }) {
       return good({ exchange: 'NSE', status: 'NORMAL_OPEN' });
     }
     if (hostname === 'portal.amfiindia.com') return new Response(amfiFile());
+    if (hostname === 'raw.githubusercontent.com' && pathname.includes('/Market_DB/')) return archiveDay(/(\d{4}-\d\d-\d\d)\.jsonl$/.exec(pathname)?.[1], dateOf(now()));
+    if (hostname === 'nsearchives.nseindia.com') return new Response(announcementFeed());
     if (hostname === 'raw.githubusercontent.com') return new Response(SHARED_FILE);
     if (hostname === 'api.mfapi.in') {
       if (pathname === '/mf/latest') return json(fundList.map(row => ({ ...row, nav: navsOf(row.schemeCode, 1)[0].nav, date: '21-12-2026' })));
