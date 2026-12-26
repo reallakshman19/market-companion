@@ -44,5 +44,5 @@ export function madeUpGoogle() {
     if (verb === 'append') { const lines = linesOf(tab); tab.cells = [...lines, ...sent.values]; } else if (verb === 'clear') tab.cells.length = Math.min(tab.cells.length, at.line - 1); else put(file, range, sent.values);
     lose(); return json({});
   }
-  return { fetchImpl, files, asked, tab: title => linesOf(files.find(file => !file.trashed).tabs.find(tab => tab.title === title)), cells: title => files.find(file => !file.trashed).tabs.find(tab => tab.title === title).cells, down: value => { down = value; }, refuse: value => { refused = value; }, loseAnswers: count => { loseNext = count; } };
+  return { fetchImpl, files, asked, tab: title => { const found = files.find(file => !file.trashed)?.tabs.find(tab => tab.title === title); return found ? linesOf(found) : []; }, cells: title => files.find(file => !file.trashed).tabs.find(tab => tab.title === title).cells, down: value => { down = value; }, refuse: value => { refused = value; }, loseAnswers: count => { loseNext = count; } };
 }

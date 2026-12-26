@@ -353,7 +353,7 @@ async function checkGone(browser, size) {
   const { context, page, errors, state } = await open(browser, size), problems = [], say = message => problems.push(`${size.name}, all boxes gone: ${message}`);
   const words = () => page.locator('.ms').innerText(), shot = async name => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(100); await page.screenshot({ path: `${SHOTS}/gone-${size.name}-${name}.png`, fullPage: true }); } };
   /** Moves the clock on in steps, as a waiting reader would, until the page says it. */
-  const until = async (what, pattern, step = 5_000) => { for (let turn = 0; turn < 30; turn += 1) { if (pattern.test(await words())) return true; await jump(page, state, step); await page.waitForTimeout(80); } say(`${what}, it shows: ${(await words()).replace(/\s+/g, ' ').slice(0, 260)}`); return false; };
+  const until = async (what, pattern, step = 5_000, rest = 80) => { for (let turn = 0; turn < 30; turn += 1) { if (pattern.test(await words())) return true; await jump(page, state, step); await page.waitForTimeout(rest); } say(`${what}, it shows: ${(await words()).replace(/\s+/g, ' ').slice(0, 260)}`); return false; };
   state.boxes = 'blank';
   await page.goto(BASE + '#/market-s?tab=indices', { waitUntil: 'domcontentloaded' });
   await until('NIFTY did not come from an index fund when Plenitude is silent', /from index funds[\s\S]*NIFTY 50[\s\S]*[+−]\d\.\d\d%/);
@@ -367,7 +367,8 @@ async function checkGone(browser, size) {
   for (const [name, search, own] of [['today', '', /USD\/INR\s+\d[\s\S]*from index funds/], ['sectors', '?tab=indices&sub=sectors', /NIFTY Financials/], ['world', '?tab=indices&sub=world', /Google Finance[\s\S]*Headlines/], ['research', '?tab=stocks&sub=research&key=RELIANCE', /did not answer/], ['calendar', '?tab=news&sub=calendar', /Crypto and economy/]]) { await go(page, search); await until(name + ' says nothing of its own', own); }
   await go(page, '?status=1'); if (!/Index fund|Instead:/i.test(await page.locator('.ms-status').innerText())) say('Status does not name the stand-ins'); await shot('status');
   state.boxes = 'ok'; await go(page, '?tab=indices'); await jump(page, state, 20_000); await page.getByRole('button', { name: 'Refresh Indices, India' }).click();
-  await until('the boxes did not come back', /^(?![\s\S]*(?:do not|does not) answer)[\s\S]*From Plenitude/, 2_000); if (/from index funds/.test(await words())) say('the index funds stayed after the box came back');
+  // The boxes load in real time. Moving the clock on 25 times as fast would run past their time limit on a slow computer.
+  await until('the boxes did not come back', /^(?![\s\S]*(?:do not|does not) answer)[\s\S]*From Plenitude/, 1_000, 500); if (/from index funds/.test(await words())) say('the index funds stayed after the box came back');
   // The line drops: figures stay with their time, and nothing claims to be loading for ever.
   await go(page, ''); await settled(page); await context.setOffline(true); await until('it does not say that it is offline', /You are offline\. The figures here are from \d\d:\d\d or before/);
   if (!/USD\/INR\s+\d/.test(await words())) say('the rates went away offline'); await shot('offline');
