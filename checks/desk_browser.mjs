@@ -250,7 +250,7 @@ async function use(browser, run) {
 /** What a long-term investor does. */
 async function own(browser, run) {
   const { context, page, trouble, outside, go } = await windowOn(browser, run), mb = page.locator('.mb'), app = run.app, words = () => mb.innerText(), dialog = page.getByRole('dialog');
-  const step = (name, work) => check('own: ' + name, async () => { trouble.length = 0; const note = await work(); assert.deepEqual(trouble, []); return note; });
+  const step = (name, work) => check('own: ' + name, async () => { trouble.length = 0; let note; try { note = await work(); } catch (error) { throw new Error(`${error.message.split('\n')[0]}. The page says: ${(await words().catch(() => 'nothing')).replace(/\s+/g, ' ').slice(0, 700)}. ${trouble.join('; ')}`); } assert.deepEqual(trouble, []); return note; });
   const button = (name, exact = true) => page.getByRole('button', { name, exact });
 
   await step('a share is found, its case is kept, and the price to buy at becomes an alert', async () => {
