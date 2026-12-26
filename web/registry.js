@@ -33,6 +33,7 @@ export const MARKET_S_TABS = Object.freeze([
   ] },
   { id: 'portfolio', label: 'Portfolio', subs: [
     { id: 'holdings', label: 'Holdings' },
+    { id: 'inbox', label: 'Inbox' },
     { id: 'calculators', label: 'Calculators' },
   ] },
 ].map(tab => Object.freeze({ ...tab, subs: Object.freeze(tab.subs.map(Object.freeze)) })));

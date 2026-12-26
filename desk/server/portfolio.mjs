@@ -2,14 +2,14 @@
 import { createHash } from 'node:crypto';
 import { calcXirr } from '../../shared/math/xirrSolver.js';
 import { formatDay } from '../../web/ui/format.js';
-import { KARATS } from '../../web/data/holdings.js';
+import { KARATS } from '../../shared/book/metal.js';
 import { CURRENCIES } from '../../web/data/rates.js';
 import { falls } from './calc/line.mjs';
 import { csvRows, joinFills, readFile } from './calc/importFile.mjs';
 import { addsMoney, cleanTerms, TERM_KINDS, worthOn } from '../../shared/book/terms.js';
 import { rangeOf, readWhen, sayWhen } from '../../shared/book/when.js';
 import { createOwnList } from './ownList.mjs';
-import { isExact, KINDS, moveWith, relieve, replay, sameMoney, together, worth, worthByYear } from './calc/ledger.mjs';
+import { isExact, KINDS, moveWith, relieve, replay, sameMoney, together, worth, worthByYear } from '../../shared/book/ledger.js';
 import { lotsSold, lotTax, partTax, TAX_KINDS, TAX_RULES, taxYear, taxYearName, taxYears } from './calc/tax.mjs';
 import { taxedLikeShares } from './calc/fundKinds.mjs';
 import { dayNumber, dayText } from './clock.mjs';
@@ -22,12 +22,12 @@ const CASH = 'CASH|INR', DOLLAR = 'FX|USD/INR', FIRST_KIND = new Set(['split', '
 const DEBT_NAME = /liquid|gilt|g-?sec|bond|sdl|1d rate|overnight|money market/i, ABROAD_NAME = /nasdaq|s&p 500|hang seng|nyse|msci|japan|taiwan|china/i;
 const INDICES = ['Nifty 50', 'Nifty 500', 'Nifty Next 50', 'NIFTY MIDCAP 150', 'NIFTY SMLCAP 250', 'NIFTY BANK'];
 const refuse = message => { throw Object.assign(new Error(message), { status: 400 }); };
-const docId = key => key.replace(/[^\w-]+/g, '-').slice(0, 60);
+export const docId = key => key.replace(/[^\w-]+/g, '-').slice(0, 60);
 /** How bonds and trusts count. Trusts are taxed like shares, listed bonds like gold funds on the exchange. */
 const PAPER_AS = { 'Gold bond': ['Gold', 'listed'], 'Property trust': ['Other', 'equity'], 'Infrastructure trust': ['Other', 'equity'], 'Partly paid share': ['Stocks', 'equity'] };
 const cleanText = (value, most) => String(value ?? '').replace(/[<>"\\\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, most);
 
-export function createPortfolio({ store, clock, symbols, live, history, funds, fundBook, companies, log = () => {} }) {
+export function createPortfolio({ store, clock, symbols, live, history, funds, fundBook, companies, onBook = () => {}, log = () => {} }) {
   let version = 0, held = null, upload = null;
   const memory = new Map();
   /** Remembers a slow answer for a while, or until a trade changes. */
@@ -91,7 +91,7 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
   const rowsOf = account => (account ? rows().filter(row => row.account === account) : rows());
   const book = account => remember('book|' + (account ?? ''), 864e5, () => replay(rowsOf(account)));
   function changed() {
-    version += 1; about.clear();
+    version += 1; about.clear(); onBook();
     const keys = [...new Set(book().holdings.filter(item => item.qty > 0).map(item => item.key))];
     live.keep('portfolio', keys.flatMap(key => aboutOf(key).feed?.keys ?? []));
     fundBook.fetchMissing(keys.filter(key => key.startsWith('FUND|')).map(key => Number(key.slice(5))).filter(code => !fundBook.statsOf(code)));
@@ -129,7 +129,7 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
     const what = describe(key, cleanText(row.name, 80));
     return { bought, terms, account, day, kind, asset: what.asset, key, name: what.symbol, qty, price, charges, note: cleanText(row.note, 280), seq: Number.isInteger(row.seq) ? row.seq : FIRST_KIND.has(kind) ? -1 : kind === 'hold' ? 2 : kind === 'sell' || kind === 'withdraw' ? 1 : 0 };
   }
-  const insert = (row, batch = null) => Number(store.run('INSERT INTO trades (account,day,kind,asset,key,name,qty,price,charges,note,batch,seq,bought,terms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', row.account, row.day, row.kind, row.asset, row.key, row.name, row.qty, row.price, row.charges, row.note, batch, row.seq, row.bought ?? '', row.terms ? JSON.stringify(row.terms) : null).lastInsertRowid);
+  const insert = (row, batch = null) => Number(store.run('INSERT INTO trades (account,day,kind,asset,key,name,qty,price,charges,note,batch,seq,bought,terms,proof) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', row.account, row.day, row.kind, row.asset, row.key, row.name, row.qty, row.price, row.charges, row.note, batch, row.seq, row.bought ?? '', row.terms ? JSON.stringify(row.terms) : null, row.proof ?? '').lastInsertRowid);
   /** Makes a change, and takes it back when it leaves a sale without enough units that was fine before. */
   function change(work) {
     const before = new Set(book().problems.map(item => item.id)); let result;
@@ -397,10 +397,10 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
     return result;
   }
 
-  const own = createOwnList({ store, clock, symbols, fundBook, history, find, describe, check, keepBatch, rows, docId });
+  const ownList = createOwnList({ store, clock, symbols, fundBook, history, find, describe, check, keepBatch, rows, docId });
   return {
     /** A list of what you own: looked at first, then kept. */
-    lookAtOwn: own.look, takeOwn: async (list, asOf, name) => { const result = await own.take(list, asOf, name); about.clear(); return result; },
+    lookAtOwn: ownList.look, mean: ownList.mean, check, keepBatch, sayingSame: same, tradeRows: rows, takeOwn: async (list, asOf, name) => { const result = await ownList.take(list, asOf, name); about.clear(); return result; },
     overview, returns, tax, trySale, save, remove, rename, open, preview, take, undo, takeSuggested, dismiss, changed, describe, find,
     suggested,
     trades: account => rowsOf(account).map(({ seq: _, ...row }) => ({ ...row, symbol: MONEY.has(row.kind) ? '' : aboutOf(row.key, row.name).symbol })).reverse(),

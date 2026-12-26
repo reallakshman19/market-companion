@@ -62,7 +62,7 @@ export function connect() {
   };
   source.addEventListener('prices', event => take(JSON.parse(event.data)));
   source.addEventListener('status', event => setLine({ status: JSON.parse(event.data) }));
-  for (const type of ['alert', 'scans', 'board', 'world', 'doc', 'job', 'company', 'funds', 'trades', 'phone', 'past', 'restored']) source.addEventListener(type, event => shout(type, JSON.parse(event.data)));
+  for (const type of ['alert', 'scans', 'board', 'world', 'doc', 'job', 'company', 'funds', 'trades', 'phone', 'vault', 'past', 'restored']) source.addEventListener(type, event => shout(type, JSON.parse(event.data)));
 }
 /** True while the program does not answer. */
 export const isLost = () => line.state === 'lost';

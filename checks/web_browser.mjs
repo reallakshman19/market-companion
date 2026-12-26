@@ -7,14 +7,17 @@
  *      The Refresh button stays in view, shows that it works, and renews only the open view.
  *   4. Every provider blocked, or the phone offline: one line says so, and index funds show the last close.
  *      Opened once, the app opens again without a connection, with its figures and every tab.
- *   5. Settings: colours, text size, and the reader's lists as a file and back.
+ *   5. The portfolio: kept in this browser, shared with a stand-in for Google, with and without a connection.
+ *   6. Settings: colours, text size, and the reader's lists as a file and back.
  * No outside site is contacted. Every reply is made here and every price is made up.
- * Run `npm run web:build` first. Options: --shots <folder>, --only <views|faults|boxes|gone|shared|settings>.
+ * Run `npm run web:build` first. Options: --shots <folder>, --only <views|faults|boxes|gone|shared|settings|book>.
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { chromium } from 'playwright';
+import { CLIENT, madeUpGoogle } from '../desk/test/madeUpGoogle.mjs';
+import { toCells } from '../shared/vault/format.js';
 
 const option = name => { const at = process.argv.indexOf('--' + name); return at > 0 ? process.argv[at + 1] : null; };
 const SHOTS = option('shots'), ONLY = option('only');
@@ -32,7 +35,7 @@ const VIEWS = [
   ['my-funds', '?tab=funds'], ['find', '?tab=funds&sub=find&key=122639'], ['compare', '?tab=funds&sub=compare'],
   ['rates', '?tab=currency'], ['gold', '?tab=currency&sub=gold'], ['economy', '?tab=currency&sub=economy'],
   ['headlines', '?tab=news'], ['ipo', '?tab=news&sub=ipo'], ['calendar', '?tab=news&sub=calendar'],
-  ['holdings', '?tab=portfolio'], ['calculators', '?tab=portfolio&sub=calculators'], ['cash-plan', '?tab=portfolio&sub=calculators&key=cash'],
+  ['holdings', '?tab=portfolio'], ['inbox', '?tab=portfolio&sub=inbox'], ['calculators', '?tab=portfolio&sub=calculators'], ['cash-plan', '?tab=portfolio&sub=calculators&key=cash'],
   ['status', '?status=1'],
 ];
 const SIZES = [
@@ -124,12 +127,10 @@ function seed(funds) {
   if (window !== window.top) return;
   const at = '2026-01-05T00:00:00.000Z';
   const set = (key, value) => localStorage.getItem(key) ?? localStorage.setItem(key, JSON.stringify(value));
-  const buy = (id, instrumentKey, quantity, price) => ({ id, type: 'BUY', instrumentKey, exchange: instrumentKey.split(':')[0], symbol: instrumentKey.split(':')[1], date: '2025-03-10', sequenceIndex: 0, quantity, price, fee: 0, notes: '', createdAt: at });
   set('newsapp.market-saved-funds.v1', funds);
   set('newsapp.market-watchlist.v2', { schemaVersion: 2, exchange: 'NSE', keys: ['NSE:RELIANCE', 'NSE:INFY'], revision: 2, updatedAt: at });
   set('newsapp.market-equity-notes.v1', { schemaVersion: 1, exchange: 'NSE', notes: { 'NSE:RELIANCE': { text: 'Buy below 900. Target 1,500', updatedAt: at } }, updatedAt: at });
   set('newsapp.market-s.assets.v1', [{ id: 'g', kind: 'gold', karat: 22, quantity: 50, paid: 400_000 }, { id: 'c', kind: 'cash', currency: 'OMR', quantity: 650, paid: 150_000 }]);
-  set('newsapp.market-portfolio.v1', { version: 1, revision: 3, lastModified: at, activePortfolioId: 'default', portfolios: [{ id: 'default', name: 'Primary', createdAt: at, updatedAt: at, manualPriceMarks: {}, transactions: [buy('a', 'FUND:122639', 2000, 75), buy('b', 'NSE:RELIANCE', 100, 1100)] }] });
 }
 
 /** `real` leaves the offline worker and the computer's clock in place. The stand-in clock hides which files a page has loaded. */
@@ -177,9 +178,19 @@ function look(size) {
   };
 }
 
+/** A portfolio as it looks after a sync: a share priced by the PC, a fund, a deposit, a loan, and rows in the inbox. */
+const fillBook = page => page.evaluate(async () => {
+  const row = (id, act, code, name, qty, price, more = {}) => ({ id, made: '2026-12-20T06:00:00.000Z', by: 'pc', replaces: '', act, kind: 'share', name, qty, price, charges: '', day: '2025-03-10', bought: '', account: 'Zerodha', note: '', proof: '', code, terms: '', order: 0, sent: true, ...more });
+  const rows = [row('a1', 'buy', 'FUND|122639', 'Sample Flexi Cap Fund', 2000, 75, { kind: 'fund' }), row('a2', 'buy', 'NSE_EQ|INE002A01018', 'RELIANCE', 100, 1100), row('a3', 'hold', 'DUE|deposit|Bank deposit', 'Bank deposit', 200000, 1, { kind: 'interest', bought: '2025-03', terms: '{"kind":"deposit","rate":7,"end":"2027-03"}' }), row('a4', 'hold', 'LOAN|Home loan', 'Home loan', 90000, 1, { kind: 'loan', terms: '{"kind":"loan","rate":8.4,"monthly":2000}' }), row('a5', 'hold', 'NSE_EQ|INE467B01029', 'TCS', 5, '', { bought: '2019' })];
+  const notes = { state: { sheet: 'sheet1', at: Date.now() - 600000 }, portfolio: [{ code: 'NSE_EQ|INE002A01018', name: 'RELIANCE', price: 1250.5, day: '2026-12-22 11:20' }], inbox: [{ id: 'I-1', made: '2026-12-22', by: 'dot', act: 'buy', kind: 'share', name: 'Infosys', qty: 10, price: 1520, currency: 'INR', day: '2026-12-21', account: 'Zerodha', proof: 'contract note', state: 'waiting' }, { id: 'I-2', made: '2026-12-22', by: 'claude', act: 'buy', name: 'Something unknown', qty: 5, price: 10, currency: 'INR', day: '', state: 'waiting' }] };
+  for (let turn = 0; !(await indexedDB.databases()).some(base => base.name === 'market-web-book') && turn < 40; turn += 1) await new Promise(done => { requestAnimationFrame(done); });
+  await new Promise((resolve, reject) => { const ask = indexedDB.open('market-web-book', 1); ask.onupgradeneeded = () => { ask.result.createObjectStore('rows', { keyPath: 'id' }); ask.result.createObjectStore('notes'); }; ask.onerror = () => reject(ask.error); ask.onsuccess = () => { const turn = ask.result.transaction(['rows', 'notes'], 'readwrite'); for (const each of rows) turn.objectStore('rows').put(each); turn.objectStore('notes').put(notes, 'all'); turn.oncomplete = () => { ask.result.close(); resolve(); }; }; });
+  new BroadcastChannel('market-web-book').postMessage('rows');
+});
+
 async function checkViews(browser, size) {
   const { context, page, errors, state } = await open(browser, size), problems = [];
-  await page.goto(BASE + '#/market-s', { waitUntil: 'domcontentloaded' });
+  await page.goto(BASE + '#/market-s', { waitUntil: 'domcontentloaded' }); await fillBook(page);
   for (const [name, search] of VIEWS) {
     const say = message => problems.push(`${size.name}, ${name}: ${message}`);
     try {
@@ -452,6 +463,27 @@ async function checkShared(browser) {
   return problems;
 }
 
+/** The portfolio with a stand-in for Google: linked from the PC, synced, offline, and opened again. */
+async function checkBook(browser) {
+  const { context, page, errors } = await open(browser, SIZES[0]), google = madeUpGoogle(), problems = [], words = () => page.locator('.ms').innerText(), button = name => page.getByRole('button', { name, exact: true });
+  const until = async (what, work) => { for (let turn = 0; turn < 80; turn += 1) { if (await work()) return; await page.clock.runFor(200); await new Promise(done => setTimeout(done, 50)); } throw new Error(`portfolio: ${what}. The page says: ${(await words()).slice(0, 500)}`); };
+  await context.route(/accounts\.google\.com\/gsi\/client/, route => route.fulfill({ contentType: 'text/javascript', body: "window.google = { accounts: { oauth2: { initTokenClient: asked => ({ requestAccessToken: () => setTimeout(() => asked.callback({ access_token: 'made-up-access', expires_in: 3600, scope: asked.scope }), 20) }) } } };" }));
+  await context.route(/^https:\/\/(?:sheets|www)\.googleapis\.com\//, async route => { const ask = route.request(), cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; if (ask.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors }); try { const reply = await google.fetchImpl(ask.url(), { method: ask.method(), headers: { Authorization: await ask.headerValue('authorization') }, body: ask.postData() ?? undefined }); return await route.fulfill({ status: reply.status, headers: cors, contentType: 'application/json', body: await reply.text() }); } catch { return route.abort(); } });
+  await page.goto(BASE + '#/market-s?tab=portfolio&key=' + CLIENT, { waitUntil: 'domcontentloaded' }); await settled(page); await until('the old list of gold did not move into the book', async () => /Gold 22K/.test(await words()) && /Not synced yet, 2 waiting/.test(await words()));
+  if (page.url().includes('googleusercontent')) problems.push('portfolio: the link stays in the address'); if (await page.evaluate(() => localStorage.getItem('newsapp.market-s.assets.v1'))) problems.push('portfolio: the old list is still there');
+  const add = async (symbol, qty, price) => { await button('Add an entry').click(); await page.getByLabel('NSE symbol').fill(symbol); await page.getByLabel('How many').fill(String(qty)); await page.getByLabel('Price each, Rs').fill(String(price)); await button('Add').click(); };
+  await add('INFY', 10, 1500); await until('the entry is not in the list', async () => /INFY/.test(await words())); await button('Sync').click(); await until('the sheet did not get the rows', async () => google.files.length === 1 && google.tab('Book').length === 4 && /Last sync/.test(await words()));
+  // The PC answers: a price, a new trade, and an assistant's row in the inbox.
+  google.cells('Portfolio').push(...toCells('portfolio', [{ name: 'INFY', kind: 'share', qty: 10, price: 1600, value: 16000, day: '2026-12-22 11:20', code: 'SYMBOL|INFY' }])); google.cells('Book').push(...toCells('book', [{ id: 'B-pc-1', made: '2026-12-22T05:00:00.000Z', by: 'pc', act: 'buy', kind: 'share', name: 'TCS', qty: 3, price: 3000, day: '2026-12-21', account: 'Main', code: 'NSE_EQ|INE467B01029' }])); google.cells('Inbox').push(...toCells('inbox', [{ id: 'I-1', made: '2026-12-22', by: 'dot', act: 'buy', name: 'Reliance Industries', qty: 4, price: 1200, day: '2026-12-21', currency: 'INR', state: 'waiting' }]));
+  await button('Sync').click(); await until('the PC\'s rows did not arrive', async () => /TCS/.test(await words()) && /16,000/.test(await words()) && /1 row waits in the inbox/.test(await words())); if (SHOTS) await page.screenshot({ path: `${SHOTS}/book.png`, fullPage: true });
+  await button('1 row waits in the inbox').click(); await until('the inbox row', async () => /Bought Reliance Industries 4 at 1,200/.test((await words()).replace(/\s+/g, ' '))); if (SHOTS) await page.screenshot({ path: `${SHOTS}/book-inbox.png`, fullPage: true }); await button('Add').click(); await until('the inbox stays full', async () => /Nothing is waiting/.test(await words())); await until('the decision did not go out by itself', async () => google.tab('Book').some(row => row.includes('Inbox I-1')));
+  // Without a connection the entry waits. Opened again, everything is still here.
+  google.down(true); await go(page, '?tab=portfolio'); await add('TCS', 2, 3100); await until('the message', async () => /1 waiting to go out/.test(await words())); await page.reload({ waitUntil: 'domcontentloaded' }); await settled(page); await until('the copy in this browser', async () => /TCS\s+[\s\S]*5/.test(await words()) && /1 waiting/.test(await words()));
+  google.down(false); await button('Sync').click(); await until('the waiting row', async () => google.tab('Book').some(row => row.includes(3100)) && !/waiting to go out/.test(await words()));
+  page.once('dialog', dialog => dialog.accept()); await page.getByRole('button', { name: /^INFY/ }).click(); await button('Remove').first().click(); await until('the removal', async () => google.tab('Book').some(row => row.includes('remove')) && !/INFY/.test(await words())); const ids = google.tab('Book').slice(1).map(row => row[0]); if (new Set(ids).size !== ids.length) problems.push('portfolio: a row is in the sheet twice');
+  if (errors.length) problems.push('portfolio: ' + errors[0]); await context.close(); return problems;
+}
+
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort', '--base', '/'], { stdio: 'ignore' });
 let browser;
 try {
@@ -467,6 +499,7 @@ try {
   if (!ONLY || ONLY === 'boxes') jobs.push(() => checkBoxes(browser));
   if (!ONLY || ONLY === 'gone') jobs.push(...[SIZES[0], SIZES[3]].map(size => () => checkGone(browser, size)), () => checkReopen(browser));
   if (!ONLY || ONLY === 'shared') jobs.push(() => checkShared(browser));
+  if (!ONLY || ONLY === 'book') jobs.push(() => checkBook(browser));
   if (!ONLY || ONLY === 'settings') jobs.push(() => checkSettings(browser));
   // Four windows at a time.
   const problems = [], queue = [...jobs];
@@ -474,7 +507,7 @@ try {
   await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) problems.push(...await run(queue.shift())); }));
   for (const problem of problems) console.error('FAIL ' + problem);
   assert.equal(problems.length, 0, `${problems.length} problems`);
-  console.log(`Market_Web browser check passed: ${VIEWS.length} views at ${SIZES.length} sizes, 5 kinds of source failure, provider boxes, all providers gone, offline, opened again offline, shared lists, settings.`);
+  console.log(`Market_Web browser check passed: ${VIEWS.length} views at ${SIZES.length} sizes, 5 kinds of source failure, provider boxes, all providers gone, offline, opened again offline, shared lists, the portfolio with Google, settings.`);
 } finally {
   await browser?.close();
   server.kill();

@@ -6,7 +6,7 @@ import { replayPortfolio } from '../../shared/portfolio/portfolioAccounting.js';
 import { replayAccountEvents } from '../../shared/portfolio/portfolioEvents.js';
 import { calcXirr } from '../../shared/math/xirrSolver.js';
 import { csvRows, joinFills, readDay, readFile, readKind } from '../server/calc/importFile.mjs';
-import { moveWith, relieve, replay, sameMoney, worth, worthByYear } from '../server/calc/ledger.mjs';
+import { moveWith, relieve, replay, sameMoney, worth, worthByYear } from '../../shared/book/ledger.js';
 import { addMonths, lotsSold, lotTax, TAX_RULES, taxYear, taxYearName, taxYears } from '../server/calc/tax.mjs';
 import { program } from './program.mjs';
 

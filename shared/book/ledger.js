@@ -11,7 +11,7 @@
  *   hold                 at the end of this day, qty units were held. `bought` says when they were bought, as far as it is known,
  *                        and price what each cost, or null. Units the other rows already explain are not counted again
  */
-import { rangeOf } from '../../../shared/book/when.js';
+import { rangeOf } from './when.js';
 
 export const KINDS = Object.freeze({ buy: 'Buy', sip: 'SIP', sell: 'Sell', dividend: 'Dividend', split: 'Split', bonus: 'Bonus', charge: 'Charge', deposit: 'Money in', withdraw: 'Money out', hold: 'Held' });
 const TINY = 1e-8;

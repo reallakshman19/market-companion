@@ -19,12 +19,15 @@ import { createAuth, createTokenBox } from '../desk/server/auth.mjs';
 import { paths } from '../desk/server/config.mjs';
 import { createServer, listen } from '../desk/server/server.mjs';
 import { madeUpMarket, START } from '../desk/test/madeUpMarket.mjs';
+import { CLIENT, madeUpGoogle, SECRET } from '../desk/test/madeUpGoogle.mjs';
+import { createGoogleKey } from '../desk/server/vault.mjs';
+import { toCells } from '../shared/vault/format.js';
 import { FLEXI, makePdf, PAYER, statementPages } from '../desk/test/statementPdf.mjs';
 
 const option = name => { const at = process.argv.indexOf('--' + name); return at > 0 ? process.argv[at + 1] : null; };
 const SHOTS = option('shots'), ONLY = option('only'), SERVE = process.argv.includes('--serve');
 const TOKEN = 'made-up-token-for-the-browser-check-0001', SITE = fileURLToPath(new URL('../desk/dist', import.meta.url));
-const VIEWS = ['tab=desk', 'tab=desk&item=trading', 'tab=desk&item=expiry-day', 'tab=desk&item=weekend', 'tab=desk&item=long-term', 'tab=day&sub=live', 'tab=day&sub=options', 'tab=day&sub=scanners', 'tab=day&sub=futures', 'tab=invest&sub=stock', 'tab=invest&sub=screener', 'tab=invest&sub=compare', 'tab=invest&sub=value', 'tab=funds&sub=all', 'tab=funds&sub=fund', 'tab=funds&sub=compare', 'tab=funds&sub=sip', 'tab=currency&sub=board', 'tab=currency&sub=converter', 'tab=currency&sub=economy', 'tab=portfolio&sub=holdings', 'tab=portfolio&sub=trades', 'tab=portfolio&sub=own', 'tab=portfolio&sub=returns', 'tab=portfolio&sub=tax', 'tab=portfolio&sub=plan', 'tab=news&sub=feed', 'tab=news&sub=ipo', 'tab=news&sub=ipo&item=sample-d', 'tab=news&sub=results', 'tab=news&sub=events', 'tab=news&sub=flows', 'tab=alerts&sub=rules', 'tab=alerts&sub=history', 'tab=alerts&sub=channels', 'tab=data&sub=sources', 'tab=data&sub=jobs', 'tab=data&sub=gaps', 'tab=data&sub=export', 'tab=data&sub=shared', 'tab=data&sub=backup', 'tab=data&sub=settings'];
+const VIEWS = ['tab=desk', 'tab=desk&item=trading', 'tab=desk&item=expiry-day', 'tab=desk&item=weekend', 'tab=desk&item=long-term', 'tab=day&sub=live', 'tab=day&sub=options', 'tab=day&sub=scanners', 'tab=day&sub=futures', 'tab=invest&sub=stock', 'tab=invest&sub=screener', 'tab=invest&sub=compare', 'tab=invest&sub=value', 'tab=funds&sub=all', 'tab=funds&sub=fund', 'tab=funds&sub=compare', 'tab=funds&sub=sip', 'tab=currency&sub=board', 'tab=currency&sub=converter', 'tab=currency&sub=economy', 'tab=portfolio&sub=holdings', 'tab=portfolio&sub=trades', 'tab=portfolio&sub=own', 'tab=portfolio&sub=inbox', 'tab=portfolio&sub=returns', 'tab=portfolio&sub=tax', 'tab=portfolio&sub=plan', 'tab=news&sub=feed', 'tab=news&sub=ipo', 'tab=news&sub=ipo&item=sample-d', 'tab=news&sub=results', 'tab=news&sub=events', 'tab=news&sub=flows', 'tab=alerts&sub=rules', 'tab=alerts&sub=history', 'tab=alerts&sub=channels', 'tab=data&sub=sources', 'tab=data&sub=jobs', 'tab=data&sub=gaps', 'tab=data&sub=export', 'tab=data&sub=shared', 'tab=data&sub=backup', 'tab=data&sub=settings'];
 const SIZES = [['small', 1280, 800], ['usual', 1440, 900], ['wide', 1920, 1080]];
 const BROKEN = /undefined|\bNaN\b|\[object|Invalid Date|\bnull\b|Infinity/;
 const failures = [], notes = [];
@@ -46,9 +49,10 @@ function fillPortfolio(app) {
 /** One running Market_Desk with its own empty folder. */
 async function program({ token = true } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'market-b-page-')), places = paths(home), began = Date.now(), now = () => START + Date.now() - began;
-  const market = madeUpMarket({ token: TOKEN, now }), tokens = createTokenBox({ folder: places.secrets, now }), log = [];
+  const market = madeUpMarket({ token: TOKEN, now }), tokens = createTokenBox({ folder: places.secrets, now }), log = [], google = madeUpGoogle();
   if (token) tokens.save(TOKEN);
-  const app = createApp({ paths: places, tokens, now, fetchImpl: market.fetchImpl, WebSocketImpl: market.WebSocketImpl, makeWorld: market.makeWorld, haste: 100, log: line => log.push(line) });
+  const fetchImpl = (address, options) => (/googleapis\.com$/.test(new URL(address).host) ? google.fetchImpl(address, options) : market.fetchImpl(address, options)), googleKey = createGoogleKey({ folder: places.secrets, port: 4310, now, fetchImpl });
+  const app = createApp({ paths: places, tokens, googleKey, now, fetchImpl, WebSocketImpl: market.WebSocketImpl, makeWorld: market.makeWorld, haste: 100, log: line => log.push(line) });
   let auth = null, server = null;
   const gate = Object.fromEntries(['hostOk', 'fromHere', 'signedIn', 'takeLaunchKey', 'cookie'].map(name => [name, (...all) => auth[name](...all)]));
   const open = async port => { server = createServer({ app, api: createApi(app), auth: gate, site: SITE, log: line => log.push(line) }); return listen(server, port); };
@@ -62,7 +66,7 @@ async function program({ token = true } = {}) {
   await app.history.warm(app.symbols.shares().map(row => row.key));
   app.scans.runSaved();
   const close = () => { server.close(); server.closeAllConnections(); };
-  return { app, market, now, port, log, base: `http://127.0.0.1:${port}`, link: () => `http://127.0.0.1:${port}${auth.launchPath()}`, close, reopen: () => open(port), async stop() { close(); await app.stop(); fs.rmSync(home, { recursive: true, force: true }); } };
+  return { app, market, google, now, port, log, base: `http://127.0.0.1:${port}`, link: () => `http://127.0.0.1:${port}${auth.launchPath()}`, close, reopen: () => open(port), async stop() { close(); await app.stop(); fs.rmSync(home, { recursive: true, force: true }); } };
 }
 async function windowOn(browser, run, { width = 1440, height = 900 } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, locale: 'en-IN' });
@@ -245,7 +249,7 @@ async function use(browser, run) {
 }
 /** What a long-term investor does. */
 async function own(browser, run) {
-  const { context, page, trouble, go } = await windowOn(browser, run), mb = page.locator('.mb'), app = run.app, words = () => mb.innerText(), dialog = page.getByRole('dialog');
+  const { context, page, trouble, outside, go } = await windowOn(browser, run), mb = page.locator('.mb'), app = run.app, words = () => mb.innerText(), dialog = page.getByRole('dialog');
   const step = (name, work) => check('own: ' + name, async () => { trouble.length = 0; const note = await work(); assert.deepEqual(trouble, []); return note; });
   const button = (name, exact = true) => page.getByRole('button', { name, exact });
 
@@ -292,6 +296,17 @@ async function own(browser, run) {
     await page.getByLabel('Also show in').selectOption('OMR'); await until(async () => /In OMR/i.test(await words()), 'the worth in rials'); await page.getByLabel('Also show in').selectOption('');
     await go('tab=portfolio&sub=tax'); await settled(page); assert.match(await words(), /isn.t known well enough/); await go('tab=portfolio&sub=returns'); await settled(page); await until(async () => /left out of the yearly return/.test(await words()), 'the note about dates');
     await go('tab=portfolio&sub=trades'); await settled(page); assert.match(await words(), /Held, bought Mar 2024/); await button('Take back').click(); await button('Yes').click(); await until(() => app.portfolio.trades().length === 0, 'the rows to go');
+  });
+  await step('Google is set up, the inbox is cleared, and the sheet follows', async () => {
+    const { google } = run; await go('tab=portfolio&sub=inbox'); await settled(page); assert.match(await words(), /Nothing is waiting/); assert.match(await words(), /You set this up once/); await shot(page, 'own-google-setup');
+    await page.getByLabel('Client ID').fill(CLIENT); await page.getByLabel('Client secret').fill(SECRET); await button('Save').click(); await until(async () => /Now sign in/.test(await words()), 'the saved client'); assert.ok(!(await page.content()).includes(SECRET), 'the secret is not shown again');
+    const [tab] = await Promise.all([page.context().waitForEvent('page'), button('Sign in with Google').click()]); await until(() => outside.some(url => url.startsWith('https://accounts.google.com/')), 'the way to Google'); const asked = new URL(outside.find(url => url.startsWith('https://accounts.google.com/'))).searchParams;
+    const wrong = await fetch(`${run.base}/api/mb/v1/google/back?code=made-up-code&state=guess`); assert.match(await wrong.text(), /too old/); const right = await fetch(`${run.base}/api/mb/v1/google/back?code=made-up-code&state=${asked.get('state')}`); assert.match(await right.text(), /Signed in/); await tab.close();
+    await until(async () => /Last sync/i.test(await words()) && google.files.length === 1, 'the first sync'); google.cells('Inbox').push(...toCells('inbox', [{ id: 'I-1', made: '2026-12-22', by: 'dot', act: 'buy', name: 'Infosys', qty: 10, price: 1520, currency: 'INR', day: '2026-12-21', account: 'Zerodha', state: 'waiting' }, { id: 'I-2', made: '2026-12-22', by: 'claude', act: 'buy', name: 'Relianse', qty: 5, price: 1200, currency: 'INR', day: '2026-12-21', state: 'waiting' }, { id: 'I-3', made: '2026-12-22', by: 'claude', act: 'sell', name: 'TCS', qty: 5, price: '', currency: 'INR', day: '2026-12-21', state: 'waiting' }]));
+    await button('Sync now').click(); await until(async () => /Which one is it\?/.test(await words()) && /has no price/.test(await words()), 'the rows'); await settled(page); await shot(page, 'own-inbox');
+    await page.locator('.mb-inbox-row').nth(1).getByRole('button', { name: /^Reliance/i }).first().click(); await until(async () => !/Which one is it/.test(await words()), 'the chosen share'); await button('Add all 2 clear ones').click(); await until(() => app.portfolio.trades().length === 2, 'both trades'); await until(async () => await page.locator('.mb-inbox-row').count() === 1, 'one row left'); await page.locator('.mb-inbox-row').getByRole('button', { name: 'Leave out' }).click(); await until(async () => /Nothing is waiting/.test(await words()), 'the empty inbox');
+    await until(() => google.tab('Book').length === 4 && google.tab('Inbox')[3].includes('left out') && google.tab('Inbox')[1].includes('added'), 'the sheet'); await app.vault.run(); assert.ok(google.tab('Portfolio').length === 3); assert.ok(!JSON.stringify(google.files).includes(TOKEN)); await until(async () => /For your phone/i.test(await words()), 'the link for the phone'); await shot(page, 'own-google-ready');
+    await go('tab=portfolio&sub=trades'); await settled(page); await button('Take back').click(); await button('Yes').click(); await until(() => app.portfolio.trades().length === 0 && google.tab('Book').filter(row => row.includes('remove')).length === 2, 'the rows to go');
   });
   await step('trades are added by hand, a sale is tried, and money is spread over a target', async () => {
     await go('tab=portfolio&sub=trades'); await settled(page); const add = async (find, day, qty, price) => { await button('+ Add a trade').click(); await dialog.getByRole('combobox', { name: 'Find what you traded' }).fill(find); await until(() => page.locator('dialog [role=option]').first().isVisible(), find); await page.keyboard.press('Enter'); await dialog.getByLabel('Date', { exact: true }).fill(day); await dialog.getByLabel('Quantity', { exact: true }).fill(qty); await dialog.getByLabel(/^Price for each/).fill(price); };

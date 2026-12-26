@@ -4,7 +4,7 @@ import { middleOf, rangeOf, sayWhen } from '../../shared/book/when.js';
 import { OWN_WORTH, readOwnRow, TERM_WORDS } from '../../shared/book/ownList.js';
 import { CURRENCIES } from '../../web/data/rates.js';
 import { COINS } from '../../web/data/crypto.js';
-import { replay } from './calc/ledger.mjs';
+import { replay } from '../../shared/book/ledger.js';
 import { dayNumber, dayText } from './clock.mjs';
 
 const TINY = 1e-6, units = value => Number(value.toFixed(4)).toLocaleString('en-IN', { maximumFractionDigits: 4 });
@@ -106,6 +106,7 @@ export function createOwnList({ store, clock, symbols, fundBook, history, find, 
     return { asOf, rows: out };
   }
   return {
+    mean,
     async look(list, asOf) { const seen = await read(list, asOf); return { asOf: dayText(seen.asOf), rows: seen.rows.map(({ clean, docs: _, ...row }) => ({ ...row, key: clean?.key ?? null })), ready: seen.rows.filter(row => row.state === 'ok').length }; },
     async take(list, asOf, name) {
       const seen = await read(list, asOf), good = seen.rows.filter(row => row.state === 'ok'); if (!good.length) throw Object.assign(new Error('No row is ready yet'), { status: 400 });

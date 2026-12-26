@@ -9,9 +9,8 @@ import { WATCHLIST_V1_KEY, WATCHLIST_V2_KEY } from '../equity/watchlistStore.js'
 import { MAX_NOTE_LENGTH, NOTES_STORAGE_KEY } from '../equity/notesStore.js';
 import { SAVED_FUNDS_STORAGE_KEY } from '../funds/fundStore.js';
 import { CASH_PLAN_STORAGE_KEY, decodeCashPlan } from '../portfolio/cashFlowPlan.js';
-import { MAX_ASSETS, cleanAssets } from '../../web/data/holdings.js';
+import { ASSETS_KEY, MAX_ASSETS, cleanAssets } from './oldAssets.js';
 import { cleanList } from '../../web/ui/lists.js';
-import { ASSETS_KEY } from '../../web/ui/assets.js';
 
 export const MARKET_LISTS_SCHEMA = 'market-lists-v1';
 export const MARKET_LISTS_MAX_BYTES = 256 * 1024;

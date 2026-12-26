@@ -38,6 +38,11 @@ const MIGRATIONS = [`
 `, `
   ALTER TABLE trades ADD COLUMN bought TEXT NOT NULL DEFAULT '';
   ALTER TABLE trades ADD COLUMN terms TEXT;
+`, `
+  ALTER TABLE trades ADD COLUMN uid TEXT;
+  ALTER TABLE trades ADD COLUMN proof TEXT NOT NULL DEFAULT '';
+  CREATE UNIQUE INDEX trades_uid ON trades (uid);
+  CREATE TABLE book_log (id TEXT PRIMARY KEY, made TEXT NOT NULL, json TEXT NOT NULL, sent INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
 `];
 export const SCHEMA = MIGRATIONS.length;
 

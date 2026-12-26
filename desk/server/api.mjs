@@ -166,7 +166,7 @@ export function createApi(app) {
       const shares = mine ? app.ownShares() : companies.withActions();
       return { rows: companies.events(shares, from, to), shares: shares.length, waiting: mine ? shares.filter(share => !companies.partsOf(share.isin).actionsAt).length : 0 };
     },
-    'GET /portfolio': ({ query }) => portfolio.overview(accountOf(query)),
+    'GET /portfolio': ({ query }) => { const all = portfolio.overview(accountOf(query)), count = app.vault?.waiting() ?? 0; return count ? { ...all, todo: [{ text: count === 1 ? 'One row waits in the inbox' : `${count} rows wait in the inbox`, go: 'inbox' }, ...all.todo] } : all; },
     'GET /portfolio/returns': ({ query }) => portfolio.returns(accountOf(query), isKey(query.get('index')) ? query.get('index') : undefined),
     'GET /portfolio/tax': ({ query }) => portfolio.tax(accountOf(query)),
     'POST /portfolio/try': ({ body }) => portfolio.trySale(body),
@@ -225,6 +225,15 @@ export function createApi(app) {
       live.reconnect(); app.runBoard(true).catch(error => app.log('First prices: ' + error.message)); jobs.check().catch(error => app.log('The timetable failed: ' + error.message));
       return tokens.status();
     },
+    'GET /vault': () => app.vault.status(),
+    'POST /vault/client': ({ body }) => { app.googleKey.save(body.client, body.secret); return app.vault.status(); },
+    'POST /vault/signin': () => ({ address: app.googleKey.address() }),
+    'POST /vault/sync': async ({ body }) => { const result = await app.vault.run({ whole: Boolean(body.whole) }); return { ...app.vault.status(), note: result.note }; },
+    'POST /vault/back': () => app.vault.putBack(),
+    'DELETE /vault': async () => { await app.vault.stop(); return app.vault.status(); },
+    'GET /inbox': () => app.vault.look(),
+    'POST /inbox/check': ({ body }) => app.vault.check(body.id, body.change ?? {}),
+    'POST /inbox': ({ body }) => app.vault.decide({ add: (body.add ?? []).map(String), leave: (body.leave ?? []).map(String), changes: body.changes ?? {} }),
     'DELETE /token': () => { tokens.remove(); live.reconnect(); return tokens.status(); },
   };
   const table = Object.entries(routes).map(([route, run]) => {
