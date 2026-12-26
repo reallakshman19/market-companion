@@ -1,0 +1,40 @@
+name: Checks
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  code:
+    name: Code and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run test:unit
+      - run: npm run test:db
+      - run: npm run test:desk
+      - run: npm run web:build
+      - run: npm run test:rules
+      - name: Nothing private in the public page
+        run: node -e "import('./db-jobs/publish.mjs').then(({ privateIn }) => { const found = privateIn('web/dist'); if (found.length) { console.error(found.join('\n')); process.exit(1); } })"
+  pages:
+    name: Pages in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run web:build && npm run desk:build
+      - run: npm run test:web
+      - run: npm run test:desk:page

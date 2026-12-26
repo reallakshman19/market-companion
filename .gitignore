@@ -2,5 +2,5 @@ node_modules/
 dist/
 *.log
 .env*
-packaged.json
+desk/packaged.json
 artifacts/

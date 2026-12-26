@@ -1,0 +1,24 @@
+/* What both pages stand on: colours for dark and light, one typeface, and the text size chosen in Settings. */
+:root {
+  --bg-primary: #0A0D11; --bg-secondary: #12171E;
+  --text-primary: #FFFFFF; --text-secondary: #D0D7DE;
+  --border-default: rgba(48, 54, 61, 0.5);
+  --accent-primary: #00D4AA; --accent-secondary: #58A6FF;
+  --font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  --text-size: 18px;
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --bg-primary: #F0F2F5; --bg-secondary: #FFFFFF;
+  --text-primary: #111827; --text-secondary: #374151;
+  --border-default: rgba(0, 0, 0, 0.1);
+  --accent-primary: #00705C; --accent-secondary: #0B5CB8;
+  color-scheme: light;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { font-size: var(--text-size); }
+body { min-height: 100vh; background: var(--bg-primary); color: var(--text-primary); font-family: var(--font-family); line-height: 1.6; }
+button, input, select, textarea { font-family: inherit; }
+/* Clipping keeps the page from sliding sideways and still lets the tab row stay in view. */
+#root { min-height: 100vh; overflow-x: clip; }
+.error-boundary { display: grid; justify-items: center; gap: 12px; padding: 24px 16px; text-align: center; color: var(--text-secondary); }
