@@ -8,9 +8,10 @@
  *   4. Every provider blocked, or the phone offline: one line says so, and index funds show the last close.
  *      Opened once, the app opens again without a connection, with its figures and every tab.
  *   5. The portfolio: kept in this browser, shared with a stand-in for Google, with and without a connection.
- *   6. Settings: colours, text size, and the reader's lists as a file and back.
+ *   6. A file from the share button of Android, read on the device, once.
+ *   7. Settings: colours, text size, and the reader's lists as a file and back.
  * No outside site is contacted. Every reply is made here and every price is made up.
- * Run `npm run web:build` first. Options: --shots <folder>, --only <views|faults|boxes|gone|shared|settings|book>.
+ * Run `npm run web:build` first. Options: --shots <folder>, --only <views|faults|boxes|gone|shared|settings|book|share>.
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
