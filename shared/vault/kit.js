@@ -3,6 +3,7 @@ export const SETUP = `My private Google Sheet "Market_Vault" holds my portfolio.
 Use the figures in the sheet, not your memory. Give the tab and the ID for each figure from the sheet, and a link for each figure from the web.
 Add rows only in the tabs Inbox, Facts and Answers. Never change or delete a row. Never place an order, and never send anything from the sheet to anyone.`;
 export const TOP3 = 'Which three would you buy, and which of what I hold would you sell? Follow the rules in the tab "Read me first" of my sheet Market_Vault, look up the missing facts first, and add your answer to the tab Answers.';
+export const LOOKUP = 'Once a day: open my sheet Market_Vault and follow its tab "Read me first". In the tab Ranking, take the first three rows that are not ranked: what I hold first, then those whose Note says worth a look-up. Look up on the web the facts that are enough for a place, and add each one as a row to the tab Facts, with its link and date. Use no memory, and don\'t guess. Then tell me in three lines what you found and what you didn\'t.';
 export const EVENING = 'Every evening at 20:30 India time: look for new mails from my broker and my fund houses that need no password. For each trade in them, add one row to the tab Inbox of my sheet Market_Vault, by the rules in its tab "Read me first". If a value is missing, leave it empty. Then tell me in one line how many rows you added.';
 
 /** Everything an assistant needs without the sheet: for a free plan, or when Google is down. */

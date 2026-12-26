@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { reload, send, useData } from '../client.js';
 import { useMarketB } from '../context.js';
-import { EVENING, SETUP, TOP3, withoutSheet } from '../../../shared/vault/kit.js';
+import { EVENING, LOOKUP, SETUP, TOP3, withoutSheet } from '../../../shared/vault/kit.js';
 import { formatDay, formatNumber, formatSigned, NONE } from '../format.js';
 import { Box } from '../ui/Box.jsx';
 import { Loaded, Problem, Quiet } from '../ui/Parts.jsx';
@@ -17,6 +17,7 @@ function Kit() {
   return <Box title="Texts for your assistant"><ul className="mb-waits">
     <li>Once, into the instructions of a project in Claude or ChatGPT: <CopyText label="Copy the instructions" text={SETUP} /></li>
     <li>The question for the top 3: <CopyText label="Copy the question" text={TOP3} /></li>
+    <li>For a daily task that fills in missing company figures, three companies a day: <CopyText label="Copy the look-up task" text={LOOKUP} /></li>
     <li>For a scheduled task that reads your mails: <CopyText label="Copy the evening task" text={EVENING} /></li>
     <li>Without the sheet, for any assistant: <CopyText label="Copy question and data" text={async () => { const data = await send('/ranking/run', {}), by = new Map(data.rows.map(row => [row.id, row])); return `${TOP3.split('?')[0]}?\n\n${withoutSheet({ day: data.day, weights: data.weights, buy: data.rows.filter(row => row.ranked).slice(0, 12), held: [...by.values()].filter(row => row.held), facts: data.facts })}`; }} /></li></ul>
     <p className="ms-source">None of these texts names an amount. The last one names the companies you hold. An assistant that opens your sheet sees all of it.</p></Box>;
