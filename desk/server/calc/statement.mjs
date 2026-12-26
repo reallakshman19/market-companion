@@ -4,6 +4,8 @@
  * every row, so each row is checked against it, and what doesn't add up is said.
  * It runs in the page: the file, its password and the personal details on it never leave the browser.
  */
+import { linesOf } from '../../../shared/files/pdfLines.js';
+
 export const STATEMENT_FORMAT = 'market-b-statement-v1';
 const MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
 const refuse = message => { throw Object.assign(new Error(message), { status: 400 }); };
@@ -20,31 +22,7 @@ const numberOf = text => { const value = Number(String(text).replace(/[(),-]/g, 
 export const dayOf = text => { const parts = DATE.exec(String(text).trim()), month = parts ? MONTHS.indexOf(parts[2].toLowerCase()) + 1 : 0; return month ? Number(parts[3]) * 10_000 + month * 100 + Number(parts[1]) : null; };
 
 /** Items on a page become lines of words, from top to bottom. An item is { text, x, y, w, h }, with y counted from the bottom. */
-export function linesOf(items) {
-  const kept = [];
-  for (const item of items) {
-    if (!item.text.trim()) continue;
-    // Some statements print a date twice, a hair apart, to make it look bold.
-    if (kept.some(other => other.text === item.text && Math.abs(other.x - item.x) < 2 && Math.abs(other.y - item.y) < 3)) continue;
-    kept.push(item);
-  }
-  kept.sort((a, b) => b.y - a.y || a.x - b.x);
-  const rows = [];
-  for (const item of kept) { const row = rows.at(-1); if (row && row.y - item.y < 2) row.items.push(item); else rows.push({ y: item.y, items: [item] }); }
-  return rows.map(({ y, items: parts }) => {
-    const words = [];
-    for (const item of parts.sort((a, b) => a.x - b.x)) {
-      const each = item.w / item.text.length;
-      for (const match of item.text.matchAll(/\S+/g)) {
-        const from = item.x + each * match.index, to = from + each * match[0].length, last = words.at(-1);
-        // Letters set one by one belong to one word.
-        if (last && match.index === 0 && last.item !== item && from - last.to < 0.12 * (item.h || 8)) { last.text += match[0]; last.to = to; last.item = item; } else words.push({ text: match[0], from, to, item });
-      }
-    }
-    return { y, words, text: words.map(word => word.text).join(' ') };
-  });
-}
-/** The right edges of the number columns, from the headings above the rows. They stand on two to four lines. */
+export /** The right edges of the number columns, from the headings above the rows. They stand on two to four lines. */
 function columnsOf(lines, at) {
   const near = []; for (let index = at; index < lines.length && lines[at].y - lines[index].y <= 15; index += 1) near.push(...lines[index].words);
   const edge = name => near.find(word => word.text === name), amount = edge('Amount'), units = edge('Units'), price = edge('Price') ?? edge('NAV'), balance = edge('Balance') ?? edge('Unit'), what = edge('Transaction');

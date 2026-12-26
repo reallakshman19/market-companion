@@ -21,6 +21,8 @@ import { createOptions } from './options.mjs';
 import { createPast } from './past.mjs';
 import { createPhone } from './phone.mjs';
 import { createPortfolio, docId } from './portfolio.mjs';
+import { createKite } from './kite.mjs';
+import { createMail, MAIL_SCOPE } from './mail.mjs';
 import { createVault } from './vault.mjs';
 import { createScans } from './scans.mjs';
 import { createSecondHistory } from './secondHistory.mjs';
@@ -62,6 +64,8 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
   const board = createBoard({ clock, store, live, symbols, upstox, nse, history, tokens, extras: () => ['BSE_INDEX|SENSEX', ...SECTORS.map(name => symbols.indexByName(name)?.key).filter(Boolean)], log });
   const portfolio = createPortfolio({ store, clock, symbols, live, history, funds, fundBook, companies, onBook: () => vault?.changed(), log });
   const vault = googleKey && createVault({ store, clock, symbols, key: googleKey, portfolio, live, docId, fetchImpl, log });
+  const kite = vault && createKite({ folder: paths.secrets, port: googleKey.port, clock, symbols, portfolio, vault, live, fetchImpl });
+  const mail = vault && createMail({ folder: paths.secrets, key: googleKey.another({ name: 'gmail', scope: MAIL_SCOPE, unticked: 'The box for reading Gmail was not ticked. Sign in again and tick it' }), clock, store, vault, live, fetchImpl, log });
   const scans = createScans({ store, clock, live, symbols, board, history, ratios: companies.figures, mine: portfolio.keys });
   const past = createPast({ store, clock, scans, live, log });
   const phone = createPhone({ folder: paths.secrets, clock, fetchImpl, wait, log, onChange: () => live.tell('phone', {}) });
@@ -297,10 +301,10 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
   }
 
   const app = {
-    store, clock, health, upstox, nse, live, symbols, history, board, scans, alerts, phone, past, options, funds, fundBook, companies, portfolio, vault, googleKey, exports, shared, newer, world, jobs, tokens, paths, log,
+    store, clock, health, upstox, nse, live, symbols, history, board, scans, alerts, phone, past, options, funds, fundBook, companies, portfolio, vault, kite, mail, googleKey, exports, shared, newer, world, jobs, tokens, paths, log,
     keepLists, knowNames, runBoard, backup, clean, fill,
     start() {
-      live.start(); world.start(); jobs.start(); vault?.start();
+      live.start(); world.start(); jobs.start(); vault?.start(); mail?.start();
       every(5_000, async () => { const fresh = first; await runBoard(); if (fresh && !first) await board.fillRange(); }, 'Prices');
       every(10_000, async () => { if (!first) await board.fillNew(); }, 'New symbols');
       every(20_000, async () => { if (hasToken() && ['open', 'auction', 'late'].includes(clock.session().phase)) await options.snapKept(); }, 'Options');
@@ -310,7 +314,7 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
     },
     async stop() {
       for (const timer of timers) { clearInterval(timer); clearTimeout(timer); }
-      vault?.end(); timers.clear(); jobs.stop(); history.stopBackground(); companies.stop(); phone.stop(); world.stop(); await past.stop(); live.stop();
+      vault?.end(); mail?.end(); timers.clear(); jobs.stop(); history.stopBackground(); companies.stop(); phone.stop(); world.stop(); await past.stop(); live.stop();
       for (const [what, work] of [['Source times', health.save], ['Last prices', live.saveBook], ['The database', store.close]]) { try { work(); } catch (error) { log(`${what} at the end: ${error.message}`); } }
     },
     /** Day figures and price levels for one symbol. */

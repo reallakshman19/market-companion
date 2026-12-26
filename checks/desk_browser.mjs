@@ -19,9 +19,11 @@ import { createAuth, createTokenBox } from '../desk/server/auth.mjs';
 import { paths } from '../desk/server/config.mjs';
 import { createServer, listen } from '../desk/server/server.mjs';
 import { madeUpMarket, START } from '../desk/test/madeUpMarket.mjs';
+import { KITE_KEY, KITE_SECRET, madeUpBroker } from '../desk/test/madeUpBroker.mjs';
 import { CLIENT, madeUpGoogle, SECRET } from '../desk/test/madeUpGoogle.mjs';
 import { createGoogleKey } from '../desk/server/vault.mjs';
 import { toCells } from '../shared/vault/format.js';
+import { dematPages, notePages } from '../desk/test/notePdf.mjs';
 import { FLEXI, makePdf, PAYER, statementPages } from '../desk/test/statementPdf.mjs';
 
 const option = name => { const at = process.argv.indexOf('--' + name); return at > 0 ? process.argv[at + 1] : null; };
@@ -49,9 +51,9 @@ function fillPortfolio(app) {
 /** One running Market_Desk with its own empty folder. */
 async function program({ token = true } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'market-b-page-')), places = paths(home), began = Date.now(), now = () => START + Date.now() - began;
-  const market = madeUpMarket({ token: TOKEN, now }), tokens = createTokenBox({ folder: places.secrets, now }), log = [], google = madeUpGoogle();
+  const market = madeUpMarket({ token: TOKEN, now }), tokens = createTokenBox({ folder: places.secrets, now }), log = [], google = madeUpGoogle(), broker = madeUpBroker();
   if (token) tokens.save(TOKEN);
-  const fetchImpl = (address, options) => (/googleapis\.com$/.test(new URL(address).host) ? google.fetchImpl(address, options) : market.fetchImpl(address, options)), googleKey = createGoogleKey({ folder: places.secrets, port: 4310, now, fetchImpl });
+  const fetchImpl = (address, options) => (new URL(address).host === 'api.kite.trade' ? broker.fetchImpl(address, options) : /googleapis\.com$/.test(new URL(address).host) ? google.fetchImpl(address, options) : market.fetchImpl(address, options)), googleKey = createGoogleKey({ folder: places.secrets, port: 4310, now, fetchImpl });
   const app = createApp({ paths: places, tokens, googleKey, now, fetchImpl, WebSocketImpl: market.WebSocketImpl, makeWorld: market.makeWorld, haste: 100, log: line => log.push(line) });
   let auth = null, server = null;
   const gate = Object.fromEntries(['hostOk', 'fromHere', 'signedIn', 'takeLaunchKey', 'cookie'].map(name => [name, (...all) => auth[name](...all)]));
@@ -66,7 +68,7 @@ async function program({ token = true } = {}) {
   await app.history.warm(app.symbols.shares().map(row => row.key));
   app.scans.runSaved();
   const close = () => { server.close(); server.closeAllConnections(); };
-  return { app, market, google, now, port, log, base: `http://127.0.0.1:${port}`, link: () => `http://127.0.0.1:${port}${auth.launchPath()}`, close, reopen: () => open(port), async stop() { close(); await app.stop(); fs.rmSync(home, { recursive: true, force: true }); } };
+  return { app, market, google, broker, now, port, log, base: `http://127.0.0.1:${port}`, link: () => `http://127.0.0.1:${port}${auth.launchPath()}`, close, reopen: () => open(port), async stop() { close(); await app.stop(); fs.rmSync(home, { recursive: true, force: true }); } };
 }
 async function windowOn(browser, run, { width = 1440, height = 900 } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, locale: 'en-IN' });
@@ -308,6 +310,16 @@ async function own(browser, run) {
     await until(() => google.tab('Book').length === 4 && google.tab('Inbox')[3].includes('left out') && google.tab('Inbox')[1].includes('added'), 'the sheet'); await app.vault.run(); assert.ok(google.tab('Portfolio').length === 3); assert.ok(!JSON.stringify(google.files).includes(TOKEN)); await until(async () => /For your phone/i.test(await words()), 'the link for the phone'); await shot(page, 'own-google-ready');
     await go('tab=portfolio&sub=trades'); await settled(page); await button('Take back').click(); await button('Yes').click(); await until(() => app.portfolio.trades().length === 0 && google.tab('Book').filter(row => row.includes('remove')).length === 2, 'the rows to go');
   });
+  await step('Zerodha and Gmail bring trades by themselves, once, and the note adds the costs', async () => {
+    const { google, broker } = run, link = async (name, host, back) => { const before = outside.length, [tab] = await Promise.all([page.context().waitForEvent('page'), button(name).click()]); await until(() => outside.slice(before).some(url => url.startsWith(host)), 'the way out'); const asked = new URL(outside.slice(before).find(url => url.startsWith(host))).searchParams, reply = await fetch(`${run.base}/api/mb/v1/${back(asked)}`); assert.match(await reply.text(), /Signed in/); await tab.close(); };
+    broker.state.trades = [{ trade_id: '1', order_id: '1', exchange: 'NSE', tradingsymbol: 'INFY', product: 'CNC', average_price: 1520.5, quantity: 10, transaction_type: 'BUY', fill_timestamp: '2026-12-22 10:14:33' }]; broker.state.holdings = [{ tradingsymbol: 'TCS', isin: 'INE467B01029', quantity: 3, t1_quantity: 2, collateral_quantity: 0, average_price: 3900 }];
+    await go('tab=portfolio&sub=inbox'); await settled(page); await page.getByText('Set it up once').click(); await shot(page, 'own-ways-setup'); await page.getByLabel('API key').fill(KITE_KEY); await page.getByLabel('API secret').fill(KITE_SECRET); await button('Save the key').click(); await until(async () => /Saved\. Now sign in/.test(await words()), 'the key'); assert.ok(!(await page.content()).includes(KITE_SECRET));
+    await link('Sign in to Zerodha', 'https://kite.zerodha.com/', asked => `zerodha/back?request_token=made-up-request&status=success&${asked.get('redirect_params')}`); await until(async () => /Signed in until/.test(await words()), 'the sign-in'); await button("Get today's trades").click(); await until(async () => /1 new trade in the inbox/.test(await words()) && await page.locator('.mb-inbox-row').count() === 1, 'the trade'); await button('Compare my holdings').click(); await until(async () => /1 differs\./.test(await words()), 'the holdings');
+    await page.locator('.mb-inbox-row').getByRole('button', { name: 'Add', exact: true }).click(); await until(() => app.portfolio.trades().length === 1, 'the trade in the book'); google.mails.push({ id: 'm1', from: 'notes@mail.example', files: [{ name: 'note.pdf', bytes: makePdf(notePages([['B', 'INFY', 'INE009A01021', 10, 1520.5]], { day: '22/12/2026' }).pages, 'ABCDE1234F') }] });
+    await link('Switch on Gmail', 'https://accounts.google.com/', asked => `google/back?code=made-up-mail-code&state=${asked.get('state')}`); await until(async () => /1 mail has a contract note with a password/.test(await words()), 'the locked note'); await page.getByLabel('Password of the notes').fill('ABCDE1234F'); await button('Keep it').click(); await until(async () => /Already in your book, without its costs/.test(await words()), 'the note'); await settled(page); await shot(page, 'own-ways'); assert.ok(!BROKEN.test(await words()));
+    await button('Add the costs, Rs 60.24').click(); await until(() => app.portfolio.trades()[0].charges === 60.24, 'the costs'); await until(async () => /Nothing is waiting/.test(await words()), 'the empty inbox'); await button('Compare my holdings').click(); await button('Put the missing one into Add what I own').click(); await until(async () => await page.getByLabel('What, row 1').inputValue() === 'TCS', 'the missing holding'); assert.equal(await page.getByLabel('How much, row 1').inputValue(), '5');
+    await button('Remove row 1').click(); await go('tab=portfolio&sub=trades'); await settled(page); await button('Take back').click(); await button('Yes').click(); await until(() => app.portfolio.trades().length === 0, 'the row to go');
+  });
   await step('trades are added by hand, a sale is tried, and money is spread over a target', async () => {
     await go('tab=portfolio&sub=trades'); await settled(page); const add = async (find, day, qty, price) => { await button('+ Add a trade').click(); await dialog.getByRole('combobox', { name: 'Find what you traded' }).fill(find); await until(() => page.locator('dialog [role=option]').first().isVisible(), find); await page.keyboard.press('Enter'); await dialog.getByLabel('Date', { exact: true }).fill(day); await dialog.getByLabel('Quantity', { exact: true }).fill(qty); await dialog.getByLabel(/^Price for each/).fill(price); };
     await add('infy', '2026-02-10', '10', '1500'); await shot(page, 'own-trade-form'); await button('Add', true).click(); await until(() => app.portfolio.trades().length === 1, 'the first trade'); await until(async () => !(await dialog.isVisible()), 'the form to close');
@@ -352,6 +364,15 @@ async function own(browser, run) {
     await dialog.getByLabel('Password of the file').fill('Secret-word-7'); await dialog.getByRole('button', { name: 'Open it' }).click(); await until(async () => /was checked and adds up/.test(await dialog.innerText()), 'the check'); assert.match(await dialog.innerText(), /2 funds in 1 folio/); assert.match(await dialog.innerText(), /1 transaction that the fund house reversed/); assert.ok(!BROKEN.test(await dialog.innerText())); await shot(page, 'own-statement');
     const before = app.portfolio.trades().length; await dialog.getByRole('button', { name: 'Add 7 rows' }).click(); await until(() => app.portfolio.trades().length === before + 7, 'the rows'); page.off('request', note);
     assert.ok(said.some(text => text.includes('INF123A01AB7'))); for (const secret of ['Secret-word-7', 'nonsense', 'ABCDE1234F', 'someone@example', 'Someone Invented']) assert.ok(!said.some(text => text.includes(secret)), secret + ' left the page');
+  });
+  await step('a contract note and the monthly statement of all demat accounts are opened with their password', async () => {
+    const said = [], note = request => said.push(request.postData() ?? ''), before = app.portfolio.trades().length; page.on('request', note);
+    await go('tab=portfolio&sub=trades'); await settled(page); await page.getByRole('button', { name: /^Import( a file)?$/ }).click(); await dialog.getByLabel('File to import').setInputFiles({ name: 'note.pdf', mimeType: 'application/pdf', buffer: makePdf(notePages([['B', 'INFY', 'INE009A01021', 7, 1520.5], ['B', 'INFY', 'INE009A01021', 4, 1521]], { day: '18/12/2026' }).pages, 'ABCDE1234F') });
+    await until(async () => /This file has a password/.test(await dialog.innerText()), 'the question'); await dialog.getByLabel('Password of the file').fill('ABCDE1234F'); await dialog.getByRole('button', { name: 'Open it' }).click(); await until(async () => /CNT-26\/27-1234567/.test(await dialog.innerText()), 'the note'); assert.ok(!BROKEN.test(await dialog.innerText())); await shot(page, 'own-note');
+    await dialog.getByRole('button', { name: /^Add 1 row/ }).click(); await until(() => app.portfolio.trades().length === before + 1, 'the trade'); assert.equal(app.portfolio.trades().find(row => /CNT-26/.test(row.note ?? ''))?.qty, 11);
+    await go('tab=portfolio&sub=own'); await settled(page); await page.getByLabel('File with what you own').setInputFiles({ name: 'cas.pdf', mimeType: 'application/pdf', buffer: makePdf(dematPages([{ broker: 'ZERODHA BROKING LIMITED', kind: 'CDSL', shares: [['INE467B01029', 'TATA CONSULTANCY SERVICES LTD', 5, 3900.25]] }], [], { extra: [['INE999A01011', 'PLEDGED THINGS LTD', '7.000', '33.00', '999.00']] }).pages, 'ABCDE1234F') });
+    await until(async () => /This file has a password/.test(await words()), 'the second question'); await page.getByLabel('Password of the file').fill('ABCDE1234F'); await button('Open it').click(); await until(async () => /1 holdings? came from the statement/.test(await words()) && /1 of 1 row is ready/.test(await words()), 'the holdings'); assert.match(await words(), /Not read, because the numbers don.t fit together: PLEDGED/); assert.equal(await page.getByLabel('Held as of').inputValue(), '2026-11-30'); await shot(page, 'own-demat');
+    page.off('request', note); for (const secret of ['ABCDE1234F', 'Someone Invented']) assert.ok(!said.some(text => text.includes(secret)), secret + ' left the page');
   });
   await step('a bank transfer is set against the rate of its day', async () => {
     await go('tab=currency&sub=converter'); await settled(page); await page.getByLabel('Amount', { exact: true }).fill('250'); await until(async () => /59,4\d\d/.test(await page.locator('.ms-big').innerText()), 'the sum');

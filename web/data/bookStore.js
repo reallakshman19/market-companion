@@ -32,7 +32,7 @@ export function createBook({ storage, key, now = Date.now, fetchImpl }) {
     get() {
       if (shown) return shown; const all = log.all(), last = lastWords(all), without = doubles(all);
       const abouts = new Map([...last.values()].map(toAbout).filter(Boolean).map(about => [about.key, about]));
-      shown = { trades: tradesOf(all, without), abouts, sheet: notes.portfolio ?? [], waiting: waitingIn(notes.inbox ?? [], all), count: all.length, unsent: all.filter(row => !row.sent).length, state: log.state(), linked: Boolean(key.client()), signedIn: key.ready(), trouble, busy }; return shown;
+      shown = { trades: tradesOf(all, without), abouts, sheet: notes.portfolio ?? [], waiting: waitingIn([...(notes.shared ?? []), ...(notes.inbox ?? [])], all), count: all.length, unsent: all.filter(row => !row.sent).length, state: log.state(), linked: Boolean(key.client()), signedIn: key.ready(), trouble, busy }; return shown;
     },
     add: trade => say(fromTrade({ seq: Math.max(0, ...book.get().trades.map(each => each.seq)) + 1, charges: null, ...trade })),
     change(root, trade) { const before = lastWords(log.all()).get(root); if (!before) return null; const saying = fromTrade({ ...tradesOf([before]).at(0), ...trade }); return sayingOf(before) === sayingOf(saying) ? null : say(saying, before, root); },
@@ -41,6 +41,11 @@ export function createBook({ storage, key, now = Date.now, fetchImpl }) {
     worth(code, price, day) { const root = aboutRoot(code), before = lastWords(log.all()).get(root), old = before ? toAbout(before) : null; say(fromAbout({ ...old, key: code, price, day }), before ?? null, root); },
     take: (inboxId, proof, trade) => book.add({ ...trade, proof: `Inbox ${inboxId}${proof ? ', ' + proof : ''}`.slice(0, 220) }),
     leave: row => say({ act: 'leave', name: String(row.name ?? ''), proof: 'Inbox ' + row.id }),
+    /** Rows read from a file on this device. They wait here like the sheet's own, and a row that is known already is not added again. */
+    receive(list) {
+      const all = log.all(), kept = waitingIn(notes.shared ?? [], all), known = new Set([...kept, ...(notes.inbox ?? [])].map(row => row.id)), fresh = waitingIn(list, all).filter(row => !known.has(row.id));
+      keepNotes({ shared: [...kept, ...fresh].slice(-1_000) }); tell(); return fresh.length;
+    },
     /** With `press`, Google may open its window. Without, only while its last answer still counts. */
     async run({ press = false } = {}) {
       if (press && !key.ready()) await key.signIn(); if (!key.ready()) return null; busy = true; tell();

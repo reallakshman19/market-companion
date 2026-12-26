@@ -17,20 +17,23 @@ const SIGN_IN = 'https://accounts.google.com/o/oauth2/v2/auth', TOKENS = 'https:
 const CONSOLE = 'https://console.cloud.google.com', LINKS = { start: `${CONSOLE}/auth/overview/personal`, sheets: `${CONSOLE}/apis/library/sheets.googleapis.com`, drive: `${CONSOLE}/apis/library/drive.googleapis.com` };
 const refuse = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 
-export function createGoogleKey({ folder, port, now = Date.now, fetchImpl = fetch }) {
-  const file = path.join(folder, 'google'); let kept = {}, access = null, asked = null, refused = false;
+/** `lender`: another key whose client is used, for a permission that is asked for on its own. */
+export function createGoogleKey({ folder, port, now = Date.now, fetchImpl = fetch, name = 'google', scope = SCOPE, unticked = 'The box for Google Drive was not ticked. Sign in again and tick it', lender = null }) {
+  const file = path.join(folder, name); let kept = {}, access = null, asked = null, refused = false;
   try { kept = JSON.parse(readPrivate(file) || '{}'); } catch { kept = {}; }
-  const keep = patch => { kept = { ...kept, ...patch }; writePrivate(file, JSON.stringify(kept)); }, back = () => `http://${HOST}:${port}${API}/google/back`;
+  const keep = patch => { kept = { ...kept, ...patch }; writePrivate(file, JSON.stringify(kept)); }, back = () => `http://${HOST}:${port}${API}/google/back`, client = () => (lender ? lender.lend().client : kept.client), secret = () => (lender ? lender.lend().secret : kept.secret);
+  // A key belongs to the client it was given for.
+  const fits = () => Boolean(kept.refresh) && (!lender || kept.of === client());
   async function tokens(body) {
-    const reply = await fetchImpl(TOKENS, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: kept.client, client_secret: kept.secret, ...body }).toString(), signal: AbortSignal.timeout(20_000) }), said = await reply.json().catch(() => ({}));
+    const reply = await fetchImpl(TOKENS, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: client(), client_secret: secret(), ...body }).toString(), signal: AbortSignal.timeout(20_000) }), said = await reply.json().catch(() => ({}));
     if (reply.ok && said.access_token) return said;
     if (said.error === 'invalid_grant') { refused = true; refuse('Google wants you to sign in again', 401); }
     refuse(['invalid_client', 'unauthorized_client'].includes(said.error) ? 'Google doesn\'t know this client ID and secret. Copy both again' : `Google answered ${reply.status}`, 502);
     return null;
   }
-  return {
-    back,
-    status: () => ({ client: kept.client ?? null, ready: Boolean(kept.refresh) && !refused, refused }),
+  const self = {
+    back, port, lend: () => ({ client: kept.client, secret: kept.secret }), another: more => createGoogleKey({ folder, port, now, fetchImpl, ...more, lender: self }), asks: state => Boolean(asked) && state === asked.state,
+    status: () => ({ client: client() ?? null, ready: fits() && !refused, refused }),
     save(client, secret) {
       const [id, key] = [client, secret].map(value => String(value ?? '').trim());
       if (!/^[\w.-]+\.apps\.googleusercontent\.com$/.test(id)) refuse('The client ID ends with .apps.googleusercontent.com'); if (!/^[\w-]{10,200}$/.test(key)) refuse('That does not look like a client secret');
@@ -38,25 +41,26 @@ export function createGoogleKey({ folder, port, now = Date.now, fetchImpl = fetc
     },
     /** Where the browser goes to sign in. The answer comes back to this program only when it carries the same words. */
     address() {
-      if (!kept.client) refuse('Enter the client ID and the secret first');
+      if (!client()) refuse('Enter the client ID and the secret first');
       asked = { state: crypto.randomBytes(24).toString('base64url'), proof: crypto.randomBytes(48).toString('base64url'), until: now() + 10 * 60_000 };
-      return `${SIGN_IN}?${new URLSearchParams({ client_id: kept.client, redirect_uri: back(), response_type: 'code', scope: SCOPE, access_type: 'offline', prompt: 'consent', state: asked.state, code_challenge: crypto.createHash('sha256').update(asked.proof).digest('base64url'), code_challenge_method: 'S256' })}`;
+      return `${SIGN_IN}?${new URLSearchParams({ client_id: client(), redirect_uri: back(), response_type: 'code', scope, access_type: 'offline', prompt: 'consent', state: asked.state, code_challenge: crypto.createHash('sha256').update(asked.proof).digest('base64url'), code_challenge_method: 'S256' })}`;
     },
     async take(query) {
       const waiting = asked; if (!waiting || now() > waiting.until || query.get('state') !== waiting.state) refuse('This sign-in is too old. Start it again in Market_Desk', 403); asked = null;
       if (query.get('error') || !query.get('code')) refuse('Google did not get your permission');
       const said = await tokens({ grant_type: 'authorization_code', code: query.get('code'), redirect_uri: back(), code_verifier: waiting.proof });
-      if (!String(said.scope ?? SCOPE).split(' ').includes(SCOPE)) refuse('The box for Google Drive was not ticked. Sign in again and tick it');
-      if (!said.refresh_token) refuse('Google gave no lasting key. Sign in again'); refused = false; access = { token: said.access_token, until: now() + (said.expires_in - 120) * 1000 }; keep({ refresh: said.refresh_token });
+      if (!String(said.scope ?? scope).split(' ').includes(scope)) refuse(unticked);
+      if (!said.refresh_token) refuse('Google gave no lasting key. Sign in again'); refused = false; access = { token: said.access_token, until: now() + (said.expires_in - 120) * 1000 }; keep({ refresh: said.refresh_token, ...(lender ? { of: client() } : {}) });
     },
     async token() {
-      if (!kept.refresh) refuse('Sign in to Google first', 401); if (access?.until > now()) return access.token;
+      if (!fits()) refuse('Sign in to Google first', 401); if (access?.until > now()) return access.token;
       const said = await tokens({ grant_type: 'refresh_token', refresh_token: kept.refresh }); access = { token: said.access_token, until: now() + (said.expires_in - 120) * 1000 }; return access.token;
     },
     forgetAccess() { access = null; },
     async remove() { const old = kept.refresh; kept = {}; access = null; refused = false; fs.rmSync(file, { force: true }); if (old) await fetchImpl(`${REVOKE}?token=${encodeURIComponent(old)}`, { method: 'POST', signal: AbortSignal.timeout(10_000) }).catch(() => {}); },
-    hide: text => [kept.secret, kept.refresh, access?.token].filter(Boolean).reduce((all, word) => all.replaceAll(word, '[key]'), String(text)),
+    hide: text => [secret(), kept.refresh, access?.token].filter(Boolean).reduce((all, word) => all.replaceAll(word, '[key]'), String(text)),
   };
+  return self;
 }
 
 export function createVault({ store, clock, symbols, key, portfolio, live, docId, fetchImpl = fetch, log: say = () => {} }) {
@@ -134,20 +138,39 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
 
   // ---- the inbox ----
   let inbox = [];
+  // Rows that this PC found itself, in a mail or at the broker. They wait here, and in the sheet too when there is one.
+  const own = () => store.docs('inbox').map(({ savedAt: _, ...row }) => row), setOwn = (id, patch) => { const row = store.doc('inbox', id); if (row) { const { savedAt: _, ...old } = row; store.putDoc('inbox', id, { ...old, ...patch }); } };
+  const taken = () => store.all("SELECT proof,charges,id FROM trades WHERE proof LIKE 'Inbox %'"), fromInbox = (id, trade) => trade.proof.slice(6).split(/[ ,]/)[0] === id;
+  /** Each row once, however often it is found. A paper with the costs of a trade that has none yet is worth a second look. */
+  function receive(rows) {
+    const every = all(), trades = taken(); let fresh = 0;
+    store.together(() => {
+      for (const row of rows) {
+        const known = store.doc('inbox', row.id) || inbox.some(each => each.id === row.id) || !waitingIn([row], [...every, ...trades]).length;
+        if (!known) { store.putDoc('inbox', row.id, { ...row, sent: false }); fresh += 1; continue; }
+        if (!(row.charges > 0)) continue; const held = store.doc('inbox', row.id), id = row.id + 'c';
+        if (held?.state === 'waiting' && !(held.charges > 0) && !held.sent) { setOwn(row.id, { charges: row.charges, proof: row.proof, by: row.by }); continue; }
+        if (!store.doc('inbox', id) && trades.some(trade => trade.charges === null && fromInbox(row.id, trade))) { store.putDoc('inbox', id, { ...row, id, sent: false }); fresh += 1; }
+      }
+    });
+    if (fresh) { live.tell('vault', {}); if (key.status().ready && timer) { clearTimeout(soon); soon = setTimeout(quietly, 3_000); soon.unref?.(); } }
+    return fresh;
+  }
   async function look(row, change = {}) {
     const said = readInboxRow(row, change), { act, money } = said, out = { id: row.id, act, name: said.name, kind: said.kind, qty: said.qty, price: said.price, day: said.day, account: said.account, made: row.made, by: row.by, proof: row.proof }, bad = text => ({ ...out, state: 'bad', text });
     if (said.bad) return bad(said.bad); let found = said.key ? { key: said.key } : money ? { key: 'CASH|INR' } : portfolio.mean({ name: String(said.name), isin: said.isin || null, kind: /fund|mf/i.test(said.kind) ? 'fund' : /share|stock|equity|etf/i.test(said.kind) ? 'share' : null });
     if (!found.key) return { ...out, state: 'ask', text: 'which one is it?', options: found.options ?? [] };
     let trade; try { trade = portfolio.check({ kind: act, key: found.key, name: said.name, account: said.account || 'Main', day: said.day, qty: said.qty, price: said.price, charges: said.charges === '' ? null : said.charges, bought: '', note: '' }); } catch (error) { return bad(error.message.toLowerCase()); }
     const twin = twinOf(portfolio.tradeRows(), trade);
-    return { ...out, state: twin ? 'here' : 'ok', text: twin ? 'already in your book' : 'ready', shows: portfolio.describe(trade.key, trade.name).symbol, trade: { ...trade, proof: `Inbox ${row.id}${row.proof ? ', ' + withoutNumbers(row.proof).slice(0, 200) : ''}` } };
+    return { ...out, state: twin ? 'here' : 'ok', text: twin ? 'already in your book' : 'ready', ...(twin && twin.charges === null && said.charges > 0 ? { costs: said.charges, twin: twin.id } : {}), shows: portfolio.describe(trade.key, trade.name).symbol, trade: { ...trade, proof: `Inbox ${row.id}${row.proof ? ', ' + withoutNumbers(row.proof).slice(0, 200) : ''}` } };
   }
-  const waiting = () => waitingIn(inbox, all()), hideTrade = ({ trade: _, ...row }) => row;
+  const waiting = () => waitingIn([...new Map([...own(), ...inbox].map(row => [row.id, row])).values()], [...all(), ...taken()]), hideTrade = ({ trade: _, ...row }) => row;
 
   async function run(options) {
     if (!key.status().ready) return { note: 'Not signed in' };
     try {
       record(); const result = await sync.run(options); record(); if (log.unsent().length) await sync.run(); const id = await sync.sheetId(); inbox = await sync.inbox();
+      const there = new Set(inbox.map(row => row.id)), mine = own().filter(row => !row.sent && row.state === 'waiting'), out = mine.filter(row => !there.has(row.id)); if (out.length) await google.append(id, 'inbox', out); for (const row of mine) setOwn(row.id, { sent: true });
       if (rulesFor !== id) { await google.rules(id); rulesFor = id; }
       await show(id); live.tell('vault', {}); return { ...result, note: `${result.came} in, ${result.went} out` };
     } catch (error) { if (error.status === 401) key.forgetAccess(); log.setState({ error: error.message }); live.tell('vault', {}); throw error; }
@@ -160,13 +183,17 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
     end() { clearInterval(timer); clearTimeout(soon); },
     changed() { if (record() && timer && key.status().ready) { clearTimeout(soon); soon = setTimeout(quietly, 3_000); soon.unref?.(); } },
     record, run, look: async () => ({ rows: (await Promise.all(waiting().map(row => look(row)))).map(hideTrade) }), check: async (id, change) => hideTrade(await look(waiting().find(row => row.id === String(id)) ?? refuse('That row is no longer waiting', 404), change)),
-    async decide({ add = [], leave = [], changes = {} }) {
+    receive,
+    async decide({ add = [], leave = [], costs = [], changes = {} }) {
       const rows = waiting(), wanted = rows.filter(row => add.includes(row.id)), seen = await Promise.all(wanted.map(row => look(row, changes[row.id]))), good = seen.filter(row => row.state === 'ok' || (row.state === 'here' && changes[row.id]?.again)), here = seen.filter(row => row.state === 'here' && !good.includes(row)).map(row => row.id), out = [...rows.filter(row => leave.includes(row.id)).map(row => row.id), ...here];
       if (good.length) portfolio.keepBatch('From the inbox', good.map(row => row.trade));
+      // Only the costs of a trade that is in the book already.
+      let costly = 0; for (const row of rows.filter(each => costs.includes(each.id))) { const found = await look(row, changes[row.id]), trade = found.costs && portfolio.tradeRows().find(each => each.id === found.twin); if (trade) { portfolio.save({ ...trade, charges: found.costs }); out.push(row.id); costly += 1; } }
+      for (const row of good) setOwn(row.id, { state: 'added' }); for (const id of out) setOwn(id, { state: 'left out' });
       if (out.length) { const now = clock.now(); log.add(out.map(id => newRow({ act: 'leave', name: rows.find(row => row.id === id).name, proof: 'Inbox ' + id }, { id: newId('B', now), by: 'pc', now })), false); }
       live.tell('vault', {});
       if (key.status().ready) { const marks = [[good.map(row => row.id), 'added'], [out, 'left out']]; run().then(async () => { for (const [ids, word] of marks) if (ids.length) await sync.mark(ids, word); }).catch(error => say('Market_Vault: ' + key.hide(error.message))); }
-      return { added: good.length, left: out.length, waiting: waiting().length };
+      return { added: good.length, left: out.length - costly, ...(costly ? { costly } : {}), waiting: waiting().length };
     },
     waiting: () => waiting().length,
     signedIn: () => { live.tell('vault', {}); quietly({ whole: true }); },

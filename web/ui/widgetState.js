@@ -33,7 +33,7 @@ export const useBoxesOnPage = () => useSyncExternalStore(placed.subscribe, place
 export function useOnPage(sources) {
   const key = [...new Set(sources.map(source => source.sourceId))].join('|');
   useEffect(() => {
-    const count = step => { const next = { ...placed.get() }; for (const id of key.split('|')) next[id] = (next[id] ?? 0) + step; placed.set(next); };
+    const count = step => { const next = { ...placed.get() }; for (const id of key.split('|').filter(Boolean)) next[id] = (next[id] ?? 0) + step; placed.set(next); };
     count(1);
     return () => count(-1);
   }, [key]);

@@ -34,8 +34,8 @@ export function versionOf(root = ROOT) {
   return hash.digest('hex').slice(0, 16);
 }
 
-/** Code that the program shares with the page loads React, so its small package comes along. Another library stops the packing. */
-const LIBRARIES = new Set(['react']);
+/** Code that the program shares with the page loads React, and the program opens the PDFs of mails itself, so these come along. Another library stops the packing. */
+const LIBRARIES = new Set(['react', 'unpdf']);
 /** The program's own files: everything its starting points lead to. */
 export function programFiles(root = ROOT, starts = STARTS) {
   const found = new Set(), libraries = new Set(), open = [...starts];
@@ -52,7 +52,7 @@ export function programFiles(root = ROOT, starts = STARTS) {
       open.push(path.posix.join(path.posix.dirname(file), name));
     }
   }
-  return [...[...found].sort(), ...[...libraries].flatMap(name => filesIn(root, 'node_modules/' + name)).filter(file => !/\.development\.js$|\.md$/.test(file) || /\/cjs\/react\.development\.js$/.test(file))];
+  return [...[...found].sort(), ...[...libraries].flatMap(name => filesIn(root, 'node_modules/' + name)).filter(file => !/\.development\.js$|\.md$|\.d\.mts$/.test(file) || /\/cjs\/react\.development\.js$/.test(file))];
 }
 
 /** The licences of the libraries that are built into the page. */

@@ -46,7 +46,9 @@ const simple = text => String(text ?? '').toLowerCase().replace(/\(.*?\)/g, ' ')
 export function findNamed({ name, isin, kind }, { trades, sheet }) {
   const fund = /fund|mf/i.test(kind ?? ''), wanted = simple(name), known = [...sheet.map(row => ({ key: row.code, name: row.name, isin: row.isin })), ...trades.map(trade => ({ key: trade.key, name: trade.name }))].filter(row => /\|/.test(row.key) && !/^(?:LOAN|CASH)/.test(row.key));
   const mine = known.find(row => isin && row.isin === isin) ?? known.find(row => wanted && simple(row.name) === wanted && (!fund || row.key.startsWith('FUND'))); if (mine) return { key: mine.key, name: mine.name, asset: mine.key.startsWith('FUND') ? 'fund' : 'share' };
-  if (fund || !wanted) return null; const company = NSE_NAMES.find(row => row.symbol === String(name).trim().toUpperCase() || simple(row.name) === wanted); return company ? shareOf(company.symbol, { sheet, trades }) : null;
+  if (fund || !wanted) return null; const company = NSE_NAMES.find(row => row.symbol === String(name).trim().toUpperCase() || simple(row.name) === wanted); if (company) return shareOf(company.symbol, { sheet, trades });
+  // The PC knows every company by this number, so a paper that prints it says enough.
+  return /^INE[0-9A-Z]{8}\d$/.test(isin ?? '') ? { key: 'NSE_EQ|' + isin, name: String(name).trim(), asset: 'share' } : null;
 }
 /** The PC knows a share by its number, this page by its symbol. When the sheet or an earlier trade has told the number, that is used. */
 export const shareOf = (symbol, { sheet, trades }) => ({ key: sheet.find(row => row.name === symbol && /_EQ\|/.test(row.code))?.code ?? trades.findLast(trade => trade.name === symbol && /_EQ\|/.test(trade.key))?.key ?? 'SYMBOL|' + symbol, name: symbol, asset: 'share' });

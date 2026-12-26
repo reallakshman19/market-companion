@@ -337,30 +337,35 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
 
   // ---- files ----
   const same = row => [row.account, row.day, row.kind, row.key, Number((row.qty ?? 0).toFixed(6)), Number((row.price ?? 0).toFixed(4)), row.bought ?? ''].join('|');
+  const lookOf = row => (['buy', 'sip', 'sell'].includes(row.kind) ? [row.day, row.key, row.kind === 'sell' ? 'sell' : 'buy', Number((row.qty ?? 0).toPrecision(9)), Number((row.price ?? 0).toPrecision(5))].join('|') : null);
   /** The columns you once chose for a broker's layout, by its headings. */
   const layoutId = headers => 'l' + createHash('sha256').update(headers.join('\n').toLowerCase()).digest('hex').slice(0, 24);
   /** Holds the file while you look at it. Nothing is kept until you say so. */
   function open(name, text, account) { upload = { id: String(clock.now()), name: cleanText(name, 120) || 'File', ...readFile(name, text) }; const kept = upload.what === 'csv' && store.doc('file-columns', layoutId(upload.headers)); if (kept) { upload.map = kept.map; upload.order = kept.order; upload.remembered = true; } return preview({ id: upload.id, account }); }
   function planned(options) {
     if (upload?.id !== String(options.id)) refuse('Choose the file again');
-    const counts = new Map(); for (const row of rows()) counts.set(same(row), (counts.get(same(row)) ?? 0) + 1);
+    const counts = new Map(), looks = new Map(), pool = rows(); for (const row of pool) counts.set(same(row), (counts.get(same(row)) ?? 0) + 1);
     let raw;
     if (upload.what === 'csv') raw = csvRows(upload, { map: { ...upload.map, ...options.map }, order: options.order ?? upload.order, account: cleanText(options.account, 40) || 'Main', charges: options.charges });
     else if (upload.what === 'lists') raw = (upload.lists.goldAndCash ?? []).map((item, at) => { const today = dayNumber(clock.today()), key = item.kind === 'gold' ? 'GOLD|' + item.karat : 'CASH|' + item.currency, price = item.paid ? item.paid / item.quantity : priceNow(describe(key)).price; return key === CASH ? { row: at + 1, account: 'Bank', day: today, kind: 'deposit', said: null, qty: 1, price: item.quantity, charges: 0, note: 'From Market records' } : { row: at + 1, account: item.kind === 'gold' ? 'Gold' : 'Foreign cash', day: today, kind: 'buy', said: { key }, qty: item.quantity, price: price ?? 0, charges: 0, note: item.paid ? 'From Market records, which kept no date' : 'From Market records, which kept no date or cost' }; });
-    else raw = upload.rows.map((row, at) => ({ row: at + 1, ...row, ...(upload.what === 'statement' ? { account: cleanText(options.account, 40) || 'Main' } : {}) }));
+    else raw = upload.rows.map((row, at) => ({ row: at + 1, ...row, ...(['statement', 'note'].includes(upload.what) ? { account: cleanText(options.account, 40) || 'Main' } : {}) }));
     const bad = raw.filter(row => row.why), good = raw.filter(row => !row.why).flatMap(row => {
       const key = row.said ? find(row.said) : CASH, words = cleanText(row.said?.symbol || row.said?.isin || row.said?.code, 60), unknown = !key;
       try { const clean = check({ ...row, key: key ?? 'OWN|' + ((row.said?.exchange ? row.said.exchange + ':' : '') + words), name: words }); return [{ row: row.row, unknown, said: words, ...clean }]; } catch (error) { bad.push({ row: row.row, why: error.message.toLowerCase() }); return []; }
     });
-    const list = upload.what === 'csv' && options.join !== false ? joinFills(good) : good;
+    const list = ['csv', 'note'].includes(upload.what) && options.join !== false ? joinFills(good) : good;
     for (const row of list) { const id = same(row), left = counts.get(id) ?? 0; row.held = left > 0; if (left) counts.set(id, left - 1); }
+    // The same trade can come by mail, as a file and by hand, with another account name or without its costs.
+    const used = new Map(); for (const row of list) if (row.held) used.set(same(row), (used.get(same(row)) ?? 0) + 1);
+    for (const row of pool) { const id = same(row), taken = used.get(id) ?? 0; if (taken) used.set(id, taken - 1); else if (lookOf(row)) looks.set(lookOf(row), [...(looks.get(lookOf(row)) ?? []), row.account]); }
+    if (!options.again) for (const row of list) { const twin = !row.held && looks.get(lookOf(row))?.shift(); if (twin) { row.held = true; row.twin = twin; } }
     return { list, bad };
   }
   function preview(options) {
     const { list, bad } = planned(options), fresh = list.filter(row => !row.held), after = replay([...rows(), ...fresh.map((row, at) => ({ ...row, id: 'new-' + at }))].sort((a, b) => a.day - b.day || a.seq - b.seq)), before = new Set(book().problems.map(item => item.id));
     return {
-      id: upload.id, name: upload.name, what: upload.what, accounts: [...new Set(list.map(row => row.account))], rows: list.slice(0, 300), count: list.length, fresh: fresh.length, held: list.length - fresh.length, unknown: [...new Set(list.filter(row => row.unknown).map(row => row.said))], bad: bad.filter(row => !row.quiet).slice(0, 60), left: bad.filter(row => !row.quiet).length, short: after.problems.filter(item => !before.has(item.id)).map(item => item.text).slice(0, 20),
-      ...(upload.what === 'csv' ? { headers: upload.headers, map: { ...upload.map, ...options.map }, order: options.order ?? upload.order, sample: upload.table[0], remembered: Boolean(upload.remembered) } : {}), ...(upload.what === 'lists' ? { lists: { stocks: upload.lists.stocks?.length ?? 0, funds: upload.lists.funds?.length ?? 0, notes: Object.keys(upload.lists.notes ?? {}).length, others: [...(upload.lists.pairs ?? []), ...(upload.lists.coins ?? [])].length, cashPlan: Boolean(upload.lists.cashPlan) } } : {}), prices: upload.prices?.length ?? 0, ...(upload.what === 'statement' ? { statement: upload.about } : {}),
+      id: upload.id, name: upload.name, what: upload.what, accounts: [...new Set(list.map(row => row.account))], rows: list.slice(0, 300), count: list.length, fresh: fresh.length, held: list.length - fresh.length, twins: [...new Set(list.filter(row => row.twin).map(row => row.twin))], unknown: [...new Set(list.filter(row => row.unknown).map(row => row.said))], bad: bad.filter(row => !row.quiet).slice(0, 60), left: bad.filter(row => !row.quiet).length, short: after.problems.filter(item => !before.has(item.id)).map(item => item.text).slice(0, 20),
+      ...(upload.what === 'csv' ? { headers: upload.headers, map: { ...upload.map, ...options.map }, order: options.order ?? upload.order, sample: upload.table[0], remembered: Boolean(upload.remembered) } : {}), ...(upload.what === 'lists' ? { lists: { stocks: upload.lists.stocks?.length ?? 0, funds: upload.lists.funds?.length ?? 0, notes: Object.keys(upload.lists.notes ?? {}).length, others: [...(upload.lists.pairs ?? []), ...(upload.lists.coins ?? [])].length, cashPlan: Boolean(upload.lists.cashPlan) } } : {}), prices: upload.prices?.length ?? 0, ...(upload.what === 'statement' ? { statement: upload.about } : upload.what === 'note' ? { contract: upload.about } : {}),
     };
   }
   const batchName = () => 'i' + clock.now().toString(36);

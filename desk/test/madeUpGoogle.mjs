@@ -1,10 +1,10 @@
 /** A stand-in for Google's sign-in, Drive and Sheets, as far as Market_Vault uses them. */
-export const CLIENT = 'made-up.apps.googleusercontent.com', SECRET = 'made-up-secret-0123', REFRESH = 'made-up-refresh', ACCESS = 'made-up-access';
+export const CLIENT = 'made-up.apps.googleusercontent.com', SECRET = 'made-up-secret-0123', REFRESH = 'made-up-refresh', MAIL_ACCESS = 'made-up-mail-access', ACCESS = 'made-up-access';
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 const column = letters => [...letters].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 64, 0) - 1;
 
 export function madeUpGoogle() {
-  const files = [], asked = []; let down = false, refused = false, loseNext = 0;
+  const files = [], asked = [], mails = []; let mailOff = false; let down = false, refused = false, loseNext = 0;
   const sheetOf = id => files.find(file => file.id === id && (!file.trashed || file.readable));
   const place = range => { const [, title, from, line, to] = /^'(.+)'!([A-Z]+)(\d+)(?::([A-Z]+)\d*)?$/.exec(range); return { title: title.replaceAll("''", "'"), from: column(from), line: Number(line), to: to ? column(to) : null }; };
   const trim = row => { const out = [...row]; while (out.length && (out.at(-1) === '' || out.at(-1) === undefined)) out.pop(); return out; };
@@ -18,8 +18,16 @@ export function madeUpGoogle() {
     if (url.host === 'oauth2.googleapis.com') {
       if (url.pathname === '/revoke') return json({});
       const said = new URLSearchParams(body); if (said.get('client_id') !== CLIENT || said.get('client_secret') !== SECRET) return json({ error: 'invalid_client' }, 401); if (refused) return json({ error: 'invalid_grant' }, 400);
+      if (said.get('code') === 'made-up-mail-code') return json({ access_token: MAIL_ACCESS, refresh_token: 'made-up-mail-refresh', expires_in: 3600, scope: 'https://www.googleapis.com/auth/gmail.readonly' }); if (said.get('refresh_token') === 'made-up-mail-refresh') return json({ access_token: MAIL_ACCESS, expires_in: 3600 });
       if (said.get('grant_type') === 'authorization_code') return said.get('code') === 'made-up-code' && said.get('code_verifier') ? json({ access_token: ACCESS, refresh_token: REFRESH, expires_in: 3600, scope: 'https://www.googleapis.com/auth/drive.file' }) : json({ error: 'invalid_grant' }, 400);
       return said.get('refresh_token') === REFRESH ? json({ access_token: ACCESS, expires_in: 3600 }) : json({ error: 'invalid_grant' }, 400);
+    }
+    if (url.host === 'gmail.googleapis.com') {
+      if (headers.Authorization !== 'Bearer ' + MAIL_ACCESS) return json({ error: { message: 'Insufficient Permission' } }, 403); if (method !== 'GET') return json({}, 405); if (mailOff) return json({ error: { message: 'Gmail API has not been used in project 1 before or it is disabled.' } }, 403);
+      const [, id, file] = /^\/gmail\/v1\/users\/me\/messages(?:\/([^/]+))?(?:\/attachments\/([^/]+))?$/.exec(url.pathname) ?? [], mail = mails.find(item => item.id === id);
+      if (!id) { const at = Number(url.searchParams.get('pageToken') ?? 0), part = mails.slice(at, at + 2); return json({ messages: part.map(item => ({ id: item.id })), ...(at + 2 < mails.length ? { nextPageToken: String(at + 2) } : {}) }); }
+      if (file) return json({ data: mail.files[Number(file)].bytes.toString('base64url') });
+      return json({ id, payload: { headers: [{ name: 'From', value: mail.from }], parts: [{ mimeType: 'text/plain', body: { data: 'c2VjcmV0' } }, { parts: mail.files.map((item, index) => ({ filename: item.name, body: { attachmentId: String(index), size: item.bytes.length } })) }] } });
     }
     if (headers.Authorization !== 'Bearer ' + ACCESS) return json({ error: { message: 'Invalid Credentials' } }, 401);
     const sent = body ? JSON.parse(body) : null, lose = () => { if (loseNext > 0 && method !== 'GET') { loseNext -= 1; throw new TypeError('the answer was lost'); } };
@@ -44,5 +52,5 @@ export function madeUpGoogle() {
     if (verb === 'append') { const lines = linesOf(tab); tab.cells = [...lines, ...sent.values]; } else if (verb === 'clear') tab.cells.length = Math.min(tab.cells.length, at.line - 1); else put(file, range, sent.values);
     lose(); return json({});
   }
-  return { fetchImpl, files, asked, tab: title => { const found = files.find(file => !file.trashed)?.tabs.find(tab => tab.title === title); return found ? linesOf(found) : []; }, cells: title => files.find(file => !file.trashed).tabs.find(tab => tab.title === title).cells, down: value => { down = value; }, refuse: value => { refused = value; }, loseAnswers: count => { loseNext = count; } };
+  return { fetchImpl, files, asked, mails, mailOff: value => { mailOff = value; }, tab: title => { const found = files.find(file => !file.trashed)?.tabs.find(tab => tab.title === title); return found ? linesOf(found) : []; }, cells: title => files.find(file => !file.trashed).tabs.find(tab => tab.title === title).cells, down: value => { down = value; }, refuse: value => { refused = value; }, loseAnswers: count => { loseNext = count; } };
 }
