@@ -23,20 +23,24 @@ export function apart(a, b, most = 2) {
 
 export function createOwnList({ store, clock, symbols, fundBook, history, find, describe, check, keepBatch, rows: bookRows, docId }) {
   const option = row => ({ key: row.key, name: row.key.startsWith('FUND|') ? row.name : `${row.symbol}, ${row.name}` });
+  /** The same paper on NSE and BSE is one, and NSE goes first. */
+  const onePaper = rows => { const by = new Map(); for (const row of rows) { const isin = row.key.split('|')[1], had = by.get(isin); if (!had || (!had.key.startsWith('NSE') && row.key.startsWith('NSE'))) by.set(isin, row); } return [...by.values()]; };
+  /** Lists write Limited or Ltd as they like. When the full name finds nothing, it is looked for without that. */
+  const lookFor = (...names) => { for (const name of names) { const found = onePaper(symbols.search(name, 12).filter(row => /_EQ\|/.test(row.key))); if (found.length) return found; } return []; };
   /** One sure meaning, or a few to choose from. */
   function mean({ name, isin, kind }) {
     if (isin) { const key = find({ isin }); if (key) return { key }; }
     const wantsFund = kind === 'fund', wantsShare = ['share', 'etf', 'gold bond'].includes(kind);
     if (!wantsFund) { const key = find({ symbol: name.includes(' ') ? name.replace(/ /g, '') : name }); if (key && (!name.includes(' ') || simple(symbols.get(key)?.name) === simple(name))) return { key }; }
     else { const key = find({ symbol: name }); if (key?.startsWith('FUND|')) return { key }; }
-    const wanted = simple(name), papers = wantsFund ? [] : symbols.search(name, 12).filter(row => /_EQ\|/.test(row.key)), exact = papers.filter(row => simple(row.name) === wanted);
+    const wanted = simple(name), papers = wantsFund ? [] : lookFor(name, wanted), exact = papers.filter(row => simple(row.name) === wanted);
     if (exact.length === 1) return { key: exact[0].key };
     const funds = wantsShare ? [] : fundBook.search(name, 6); if (funds.length === 1 && wantsFund) return { key: funds[0].key };
     let near = [...papers.slice(0, 6), ...funds];
     // A typing mistake: the nearest names, among shares only.
     if (!near.length && !wantsFund && wanted.length > 3) {
       const most = wanted.length > 7 ? 2 : 1, first = wanted.replaceAll(' ', '');
-      near = symbols.shares().map(row => [Math.min(apart(first, row.symbol.toLowerCase(), most), apart(wanted, simple(row.name).slice(0, wanted.length + 3), most), apart(wanted, simple(row.name).split(' ')[0], most)), row]).filter(([off]) => off <= most).sort((a, b) => a[0] - b[0] || a[1].symbol.length - b[1].symbol.length).slice(0, 6).map(([, row]) => row);
+      near = onePaper(symbols.shares().map(row => [Math.min(apart(first, row.symbol.toLowerCase(), most), apart(wanted, simple(row.name).slice(0, wanted.length + 3), most), apart(wanted, simple(row.name).split(' ')[0], most)), row]).filter(([off]) => off <= most).sort((a, b) => a[0] - b[0] || a[1].symbol.length - b[1].symbol.length).map(([, row]) => row)).slice(0, 6);
     }
     return { options: near.slice(0, 8).map(option) };
   }

@@ -97,6 +97,13 @@ test('a list with only names and quantities goes in, says what is missing, and c
   const today = app.clock.today(), added = await ask('/trades', { kind: 'buy', key: INFY, day: today, qty: 5, price: 1500, account: 'Zerodha' }); assert.ok(added.inList); assert.equal((await ask('/portfolio?account=Zerodha')).holdings[0].qty, 120);
   await ask('/trades/remove', { ids: [added.id] }); const [batch] = await ask('/portfolio/imports'); await ask('/portfolio/imports/' + batch.id, {}, 'DELETE'); assert.equal((await ask('/portfolio')).count, 0); assert.equal(app.store.docs('holding').length, 0);
 });
+test('a company on NSE and BSE is one company, and the page\'s own headings are read from a file', async t => {
+  const { app, ask } = await program(t), nse = app.symbols.shares().find(row => row.symbol === 'INFY'), say = async what => (await ask('/portfolio/own', { rows: [{ what, much: '1', kind: 'share' }] })).rows[0];
+  const columns = app.store.all('SELECT * FROM instruments WHERE key=?', nse.key)[0], put = row => { const all = { ...columns, ...row }, names = Object.keys(all); app.store.run(`INSERT INTO instruments(${names.join(',')}) VALUES(${names.map(() => '?').join(',')})`, ...Object.values(all)); };
+  put({ key: nse.key.replace('NSE_EQ', 'BSE_EQ'), name: 'INFOSYS LTD.' }); put({ key: 'NSE_EQ|INE000X01019', symbol: 'HCL-INSYS', name: 'HCL INFOSYSTEMS LTD' }); app.symbols.load();
+  const one = await say('Infosys Limited'); assert.equal(one.state, 'ok', JSON.stringify(one)); assert.equal((await say('Infosys')).state, 'ok'); assert.equal(app.portfolio.mean({ name: 'Infosys Limited', kind: 'share' }).key, nse.key, 'NSE goes first');
+  assert.equal(readOwnList('What,How much,Kind,Paid in all,Bought,Broker\nInfosys,20,share,28000,2021,Trial').rows[0].paid, '28000');
+});
 test('a name that was asked about goes in once it is chosen, and foreign shares follow the rate', async t => {
   const { app, ask } = await program(t), pick = (await ask('/portfolio/own', { rows: [{ what: 'Relianse', much: '50' }] })).rows[0].options[0], result = await ask('/portfolio/own', { rows: [{ what: 'Relianse', much: '50', key: pick.key }, { what: 'Village club', much: '2', key: 'OWN|', worth: '1,000' }, { what: 'Acme Inc', much: '10', kind: 'US share', worth: 'USD 5,000' }], keep: true }); assert.equal(result.rows, 3);
   const all = await ask('/portfolio'); assert.ok(all.holdings.some(item => item.symbol === 'RELIANCE' && item.qty === 50)); assert.equal(all.holdings.find(item => item.symbol === 'Village club').price, 500); const usd = app.live.get('FX|USD/INR')?.ltp, acme = all.holdings.find(item => item.symbol === 'Acme Inc'); assert.equal(acme.mix, 'Overseas'); if (usd) near(acme.value, 5000 * usd, 0.01);
