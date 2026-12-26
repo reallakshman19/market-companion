@@ -12,7 +12,7 @@ export const OWN_COLUMNS = Object.freeze({
   what: ['what', 'name', 'symbol', 'trading symbol', 'tradingsymbol', 'holding', 'stock', 'stock name', 'stock symbol', 'scrip', 'scrip name', 'security', 'security name', 'company', 'company name', 'instrument', 'instrument name', 'scheme', 'scheme name', 'fund', 'fund name', 'item', 'asset', 'description'],
   much: ['how much', 'quantity', 'qty', 'units', 'shares', 'quantity available', 'total quantity', 'net quantity', 'holding quantity', 'free quantity', 'quantity held', 'no of shares', 'closing units', 'balance units', 'unit balance', 'balance', 'grams', 'number', 'amount'],
   kind: ['kind', 'type', 'asset type', 'asset class', 'instrument type', 'category'],
-  paid: ['paid', 'invested', 'invested value', 'invested amount', 'investment', 'investment value', 'amount invested', 'cost', 'total cost', 'cost value', 'purchase value', 'buy value', 'holding cost'],
+  paid: ['paid', 'paid in all', 'invested', 'invested value', 'invested amount', 'investment', 'investment value', 'amount invested', 'cost', 'total cost', 'cost value', 'purchase value', 'buy value', 'holding cost'],
   each: ['paid each', 'average price', 'avg price', 'avg cost', 'average cost', 'average cost price', 'avg cost price', 'average buy price', 'avg buy price', 'buy average', 'buy price', 'purchase price', 'purchase nav', 'average nav', 'avg nav', 'price', 'rate'],
   bought: ['bought', 'bought on', 'date', 'purchase date', 'buy date', 'date bought', 'since', 'start date', 'opened'],
   broker: ['broker', 'account', 'bank', 'where', 'held at', 'demat', 'depository'], portfolio: ['portfolio', 'group', 'goal', 'owner'],
