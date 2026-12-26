@@ -12,6 +12,8 @@ const refuse = (message, status = 400) => { throw Object.assign(new Error(messag
 const column = (label, get) => ({ label, get }), day = (label, get) => column(label, row => { const value = get(row); return value ? dayText(value) : null; });
 const fileName = text => text.toLowerCase().replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'table';
 
+/** The portfolio page remembers which account you look at. Its name stays here. */
+const withoutAccount = (kind, id, value) => { if (kind !== 'view' || id !== 'portfolio') return value; const { account: _, ...rest } = value; return rest; };
 export function createExports({ store, clock, scans, portfolio, folder }) {
   const settings = () => { const kept = store.doc('settings', 'exports') ?? {}; return { at: /^([01]\d|2[0-3]):[0-5]\d$/.test(kept.at) ? kept.at : USUAL_EXPORTS.at, kind: kept.kind === 'json' ? 'json' : 'csv', tables: Array.isArray(kept.tables) ? kept.tables.map(String) : [] }; };
   const fromScan = ({ columns, labels = {}, ...scan }) => {
@@ -55,7 +57,7 @@ export function createExports({ store, clock, scans, portfolio, folder }) {
 
     /** Layouts, lists, columns, scans, alerts, goals, notes and settings. Never the token, trades or prices. */
     setup(kinds, alerts) {
-      return { format: SETUP, made: new Date(clock.now()).toISOString(), docs: [...kinds].flatMap(kind => store.docs(kind).map(({ id, savedAt: _, ...value }) => ({ kind, id, value }))), alerts: alerts.map(({ id, was: _, count: __, fired: ___, savedAt: ____, ...value }) => ({ id, value })) };
+      return { format: SETUP, made: new Date(clock.now()).toISOString(), docs: [...kinds].flatMap(kind => store.docs(kind).map(({ id, savedAt: _, ...value }) => ({ kind, id, value: withoutAccount(kind, id, value) }))), alerts: alerts.map(({ id, was: _, count: __, fired: ___, savedAt: ____, ...value }) => ({ id, value })) };
     },
     readSetup(text) {
       let file = null; try { file = JSON.parse(text); } catch { /* answered below */ }
