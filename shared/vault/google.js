@@ -52,7 +52,7 @@ export function createGoogle({ token, fetchImpl = fetch }) {
       await ask(`${values(id, `${quoted(TABS[tab].title)}!A${cells.length + 2}:Z`)}:clear`, { method: 'POST', body: {} }).catch(nothingThere(null));
     },
     /** Lines that an older text had below the new one are emptied. */
-    rules: (id, rules = RULES) => ask(`${values(id, `${quoted(TABS.rules.title)}!A1`)}?valueInputOption=RAW`, { method: 'PUT', body: { values: Array.from({ length: Math.max(90, rules.length) }, (_, at) => [0, 1, 2].map(column => rules[at]?.[column] ?? '')) } }),
+    rules: (id, rules = RULES) => ask(`${values(id, `${quoted(TABS.rules.title)}!A1`)}?valueInputOption=RAW`, { method: 'PUT', body: { values: Array.from({ length: Math.max(90, rules.length) }, (_, at) => [0, 1, 2, 3].map(column => rules[at]?.[column] ?? '')) } }),
     writeRow: (id, tab, line, row, headings) => ask(`${values(id, `${quoted(TABS[tab].title)}!A${line}`)}?valueInputOption=RAW`, { method: 'PUT', body: { values: toCells(tab, [row], headings) } }),
     write: (id, tab, cell, value) => ask(`${values(id, `${quoted(TABS[tab].title)}!${cell}`)}?valueInputOption=RAW`, { method: 'PUT', body: { values: [[value]] } }),
   };

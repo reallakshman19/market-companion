@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { markOf, readFeed, sumMarks } from '../../shared/rank/announcements.js';
-import { factNumber, FIGURES, HAPPENINGS, pageOf, readFacts } from '../../shared/rank/facts.js';
+import { factNumber, FIGURES, HAPPENINGS, MEANINGS, pageOf, readFacts } from '../../shared/rank/facts.js';
 import { ends, measuresFor, rank, rate, rateFund, START_WEIGHTS, STORED } from '../../shared/rank/formula.js';
+import { lookUpWords, toLookUp } from '../../shared/rank/lookup.js';
 import { fromCells, RULES, rulesFor } from '../../shared/vault/format.js';
 import { CLIENT, madeUpGoogle, SECRET } from './madeUpGoogle.mjs';
 import { program } from './program.mjs';
@@ -61,6 +62,24 @@ test('the program: news, announcements, accounts and facts become one list, and 
   await ask('/vault/sync', {}); const ranking = fromCells('ranking', google.tab('Ranking'), { needs: ['name'] }), mine = ranking.find(item => item.isin === 'INE009A01021'); assert.deepEqual([mine.total, mine.stored, mine.web, mine.held, mine.state], [row(INFY).total, row(INFY).stored, row(INFY).web, 'yes', 'ranked']); assert.equal(mine.business + mine.price + mine.trend + mine.events + mine.news, mine.stored);
   google.cells('Facts').splice(2, 1); await ask('/vault/sync', {}); seen = await ask('/ranking'); assert.equal(row(SBIN).web, 15, 'a row taken out of the sheet stops counting');
   await ask('/ranking/weights', { ...START_WEIGHTS, web: 20, sell: 60 }); await ask('/vault/sync', {}); assert.ok(google.tab('Read me first').some(line => /start at 10\./.test(line[1]))); await assert.rejects(ask('/ranking/weights', { business: 0, price: 0, trend: 0, events: 0, news: 0 }), /At least one/); await until(() => true, 'the end');
+});
+test('what to look up: the names of the tab Facts, and what comes first is enough for a place', () => {
+  const start = { close: 100, sma200: 95, month6: 0.1, high52: 120, atr: 2, announced: { points: 0, words: '' }, tone: { count: 3, value: 0.2 }, sectorTone: { count: 9, value: 0.1 } }, value = { peMiddle: 20, sectorPe: 22, pe: 18, pb: 3, pbMiddle: 3 };
+  for (const money of [false, true]) {
+    const before = rate({ ...start, money }), { first, more } = toLookUp({ missing: before.missing, money }), fill = names => Object.fromEntries(names.map(name => [FIGURES[name][0], value[FIGURES[name][0]] ?? 5]));
+    assert.equal(before.ranked, false); assert.ok(first.length >= 5 && first.length <= 9, first.join()); for (const name of [...first, ...more]) assert.ok(MEANINGS[name] && FIGURES[name], name); assert.ok(!first.some(name => /usual/.test(name)), 'what is hard to find comes last');
+    assert.equal(rate({ ...start, money, ...fill(first) }).ranked, true); assert.equal(rate({ ...start, money, ...fill(first.slice(0, -1)) }).ranked, false, 'no more than needed'); assert.equal(rate({ ...start, money, ...fill([...first, ...more]) }).data, 100); assert.equal(first.includes('ROCE'), !money); assert.equal(first.includes('ROA'), money);
+  }
+  assert.deepEqual(toLookUp({ missing: rate({}).missing, money: false }), toLookUp({ missing: rate(start).missing, money: false }), 'the same list while the news is still on its way');
+  const full = rate({ ...start, ...value, sales3y: 5, profit3y: 5, roce: 5, cashToProfit: 5, liabilityRatio: 5 }); assert.deepEqual(toLookUp({ missing: full.missing, money: false }).first, []); assert.equal(lookUpWords({ first: [], more: [] }), ''); assert.match(lookUpWords({ first: ['ROE'], more: ['P/B'] }), /^Enough for a place: ROE\. After that: P\/B$/);
+  assert.deepEqual(toLookUp({ missing: ['Cost'], fund: true }), { first: [], more: ['Cost of the fund'] }); assert.deepEqual(toLookUp({ missing: ['Place in its category', 'Cost'], fund: true }).first, ['Cost of the fund']); assert.deepEqual(toLookUp({ missing: ['Announcements, 90 days'] }), { first: [], more: [] }); assert.deepEqual(Object.keys(MEANINGS), Object.keys(FIGURES));
+});
+test('the sheet names the companies where looking up is worth most, and the facts bring them a place', async t => {
+  const google = madeUpGoogle(), { app, ask } = await program(t, { google }); await ask('/trades', { kind: 'buy', key: INFY, day: '2026-01-20', qty: 10, price: 1000, account: 'Main' }); await app.archive.refresh(); await app.announcements.refresh();
+  await ask('/vault/client', { client: CLIENT, secret: SECRET }); const { address } = await ask('/vault/signin', {}); await app.googleKey.take(new URLSearchParams({ code: 'made-up-code', state: new URL(address).searchParams.get('state') })); for (const share of app.archive.companies) { const found = app.symbols.bySymbol(share.symbol); if (found) await app.history.days(found.key, { count: 300 }); } await ask('/ranking/run', {}); await ask('/vault/sync', {});
+  const lines = () => fromCells('ranking', google.tab('Ranking'), { needs: ['name'] }), [mine, ...others] = lines(); assert.equal(mine.held, 'yes'); assert.match(mine.why, /^Enough for a place: Sales growth, 3 years, a year; .*ROCE/); assert.ok(others.length && others.every(row => row.held === 'no' && row.note === 'worth a look-up' && row.state.startsWith('not ranked')));
+  const names = mine.why.replace(/\. After that.*/, '').replace('Enough for a place: ', '').split('; '); google.cells('Facts').push(...names.map((name, at) => ['F-' + at, '2026-12-21', 'dot', 'Infosys', '', name, FIGURES[name][0] === 'pe' ? 25 : 20, FIGURES[name][1], '', '', 'https://b.in/' + at, '2026-12-21'])); await ask('/vault/sync', {}); await ask('/ranking/run', {}); await ask('/vault/sync', {});
+  assert.equal(lines()[0].state, 'ranked'); assert.equal(lines()[0].place, 1); assert.match(lines()[0].why, /^More exact with: /);
 });
 test('without the archive the headlines of this PC count, and without the feed nothing is claimed', async t => {
   const { app, ask } = await program(t, { pull: false }); const day = 86_400_000; for (let back = 0; back < 12; back += 1) app.store.run('INSERT INTO news VALUES (?,?,?,?,?,?,?)', 'x' + back, app.clock.now() - back * day, 'Infosys wins large order', 'https://a.in/' + back, 'Made-up paper', '', '');

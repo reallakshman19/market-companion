@@ -4,11 +4,12 @@
  */
 import { ends, PART_NAMES, rank, rateFund, readWeights, START_WEIGHTS, STORED } from '../../shared/rank/formula.js';
 import { factName, factNumber, FIGURES, HAPPENINGS, pageOf, readFacts } from '../../shared/rank/facts.js';
+import { lookUpWords, toLookUp } from '../../shared/rank/lookup.js';
 import { newId } from '../../shared/vault/format.js';
 import { addDays, dayNumber, dayText } from './clock.mjs';
 
 const refuse = (message, status = 400) => { throw Object.assign(new Error(message), { status }); }, clean = (text, most) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, most);
-const MONEY = new Set(['Banks', 'Finance']), NEWS_DAYS = 10, SOON = 60, IN_SHEET = 40;
+const MONEY = new Set(['Banks', 'Finance']), NEWS_DAYS = 10, SOON = 60, IN_SHEET = 40, WORTH = 10;
 
 export function createRanking({ store, clock, live, symbols, history, companies, portfolio, fundBook, archive, announcements, onChange = () => {}, log = () => {} }) {
   const weights = () => readWeights(store.doc('rank', 'weights') ?? {}), trusted = () => new Set(store.doc('rank', 'trusted')?.ids ?? []);
@@ -54,8 +55,8 @@ export function createRanking({ store, clock, live, symbols, history, companies,
       if (own?.eps > 0 && close) x.pe = close / own.eps; if (own?.book > 0 && close) x.pb = close / own.book;
       return { ...x, id: share.key, symbol: share.symbol, name: share.name, isin: share.isin, group: group ?? own?.sector ?? null, money: group ? MONEY.has(group) : /bank|financ|nbfc|insurance/i.test(own?.sector ?? ''), close, sma200: stats?.sma200, month6: stats?.month6, high52: stats?.high52, atr: stats?.atr, announced: marks ? marks.of(share.isin) : null, tone: news && group ? tones.bySymbol.get(share.symbol) ?? { count: 0, value: 0, rows: [] } : null, sectorTone: news && group ? tones.byGroup.get(group) ?? { count: 0, value: 0 } : null, web: read.web, facts: read.figures };
     });
-    const by = new Map(inputs.map(x => [x.id, x])), list = rank(inputs, said).map(row => ({ ...row, name: by.get(row.id).name, isin: by.get(row.id).isin, group: by.get(row.id).group, held: held.has(row.id), note: tax.get(row.id) ?? '' }));
-    const funds = []; for (const item of holdings.filter(each => each.key.startsWith('FUND|'))) { if (funds.some(row => row.id === item.key)) continue; const about = fundBook.asSymbol(item.key), code = Number(item.key.slice(5)); if (!about) continue; const read = readFacts(facts.get(item.key) ?? [], { today, trusted: okay }), peers = about.plan ? await fundBook.table({ group: about.group, kind: about.fundKind, plan: about.plan, option: about.option }, 'roll3') : null, figures = fundBook.statsOf(code); notes.push(...read.notes.map(note => ({ ...note, name: about.symbol }))); funds.push({ id: item.key, symbol: about.symbol, name: about.name, isin: about.isin, held: true, note: tax.get(item.key) ?? '', ...rateFund({ roll3: figures?.roll3, roll3Low: figures?.roll3Low, fall: figures?.fall, place: peers?.rows.find(row => row.code === code)?.rank ?? null, peers: peers?.ranked ?? 0, cost: read.figures.cost?.value }, said) }); }
+    const by = new Map(inputs.map(x => [x.id, x])), list = rank(inputs, said).map(row => ({ ...row, name: by.get(row.id).name, isin: by.get(row.id).isin, group: by.get(row.id).group, wanted: toLookUp({ missing: row.missing, money: by.get(row.id).money }, said), held: held.has(row.id), note: tax.get(row.id) ?? '' }));
+    const funds = []; for (const item of holdings.filter(each => each.key.startsWith('FUND|'))) { if (funds.some(row => row.id === item.key)) continue; const about = fundBook.asSymbol(item.key), code = Number(item.key.slice(5)); if (!about) continue; const read = readFacts(facts.get(item.key) ?? [], { today, trusted: okay }), peers = about.plan ? await fundBook.table({ group: about.group, kind: about.fundKind, plan: about.plan, option: about.option }, 'roll3') : null, figures = fundBook.statsOf(code); notes.push(...read.notes.map(note => ({ ...note, name: about.symbol }))); const rated = rateFund({ roll3: figures?.roll3, roll3Low: figures?.roll3Low, fall: figures?.fall, place: peers?.rows.find(row => row.code === code)?.rank ?? null, peers: peers?.ranked ?? 0, cost: read.figures.cost?.value }, said); funds.push({ id: item.key, symbol: about.symbol, name: about.name, isin: about.isin, held: true, note: tax.get(item.key) ?? '', ...rated, wanted: toLookUp({ missing: rated.missing, fund: true }, said) }); }
     funds.sort((a, b) => Number(b.ranked) - Number(a.ranked) || b.total - a.total || (a.symbol < b.symbol ? -1 : 1)); const day = dayNumber(clock.latestClose());
     current = { day: dayText(day), at: clock.now(), weights: said, rows: list, funds, notes, inputs: by, newsDays: tones.days, announcedSince: marks?.since ?? null, figures: inputs.filter(x => { const own = companies.figures(x.isin); return own && [own.pe, own.roe, own.roce, own.sales3y].some(Number.isFinite); }).length };
     store.together(() => { store.run('DELETE FROM ranks WHERE day=? OR day<?', day, dayNumber(addDays(today, -800))); for (const row of list) if (row.ranked) store.run('INSERT INTO ranks VALUES (?,?,?,?,?,?,?)', day, row.id, row.place, row.total, row.stored, row.web, row.data); });
@@ -91,8 +92,10 @@ export function createRanking({ store, clock, live, symbols, history, companies,
     },
     /** The tab Ranking: the best, everything held, and why something held has no place. Null until it was counted. */
     sheetRows() {
-      if (!current) return null; const line = row => ({ name: row.name, isin: row.isin ?? '', state: row.ranked ? 'ranked' : 'not ranked, too little data', place: row.place ?? '', total: row.total, data: row.data, held: row.held ? 'yes' : 'no', for: row.good.join('; '), against: row.bad.join('; '), why: row.missing.join('; '), note: row.note, day: current.day });
-      return [...current.rows.filter(row => row.held || (row.place && row.place <= IN_SHEET)).map(row => ({ ...line(row), kind: 'share', stored: row.stored, web: row.web, ...row.parts })), ...current.funds.map(row => ({ ...line(row), kind: 'fund' }))];
+      if (!current) return null; const line = row => ({ name: row.name, isin: row.isin ?? '', state: row.ranked ? 'ranked' : 'not ranked, too little data', place: row.place ?? '', total: row.total, data: row.data, held: row.held ? 'yes' : 'no', for: row.good.join('; '), against: row.bad.join('; '), why: lookUpWords(row.wanted), note: row.note, day: current.day });
+      // The best of those that lack data come along, so that an assistant knows where looking up is worth most.
+      const worth = new Set(current.rows.filter(row => !row.ranked && !row.held && row.wanted.first.length).slice(0, WORTH).map(row => row.id)), kept = current.rows.filter(row => row.held || worth.has(row.id) || (row.place && row.place <= IN_SHEET)).map(row => (worth.has(row.id) ? { ...row, note: 'worth a look-up' } : row));
+      return [...kept.sort((a, b) => Number(b.ranked) - Number(a.ranked) || Number(b.held) - Number(a.held)).map(row => ({ ...line(row), kind: 'share', stored: row.stored, web: row.web, ...row.parts })), ...current.funds.map(row => ({ ...line(row), kind: 'fund' }))];
     },
   };
 }
