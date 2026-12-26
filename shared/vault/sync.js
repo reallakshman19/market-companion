@@ -67,6 +67,8 @@ export function createSync({ log, google, onRows = () => {}, now = Date.now }) {
     },
     /** The Inbox as it is now, and a word in its State column for the person who looks at the sheet. */
     async inbox() { const id = await sheetId(), cells = await google.read(id, 'inbox'); return cells.length ? (fromCells('inbox', cells, { needs: ['id', 'name'] }) ?? []).map(row => ({ ...row, id: String(row.id) })) : []; },
+    /** The tab Facts as it is now. */
+    async facts() { const id = await sheetId(), cells = await google.read(id, 'facts'); return cells.length ? fromCells('facts', cells, { needs: ['name', 'field'] }) : []; },
     async mark(ids, word) {
       const id = await sheetId(), cells = await google.read(id, 'inbox'), column = (cells[0] ?? []).findIndex(text => text === TABS.inbox.columns.find(([field]) => field === 'state')[1]); if (column < 0) return;
       for (const row of fromCells('inbox', cells) ?? []) if (ids.includes(String(row.id))) await google.write(id, 'inbox', letterOf(column) + row.line, word);

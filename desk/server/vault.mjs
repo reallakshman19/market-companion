@@ -5,7 +5,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
-import { newId } from '../../shared/vault/format.js';
+import { newId, rulesFor } from '../../shared/vault/format.js';
 import { createGoogle, SCOPE } from '../../shared/vault/google.js';
 import { aboutRoot, doubles, fromAbout, fromTrade, lastWords, newRow, sayingOf, toAbout, toTrade, waitingIn, withoutNumbers } from '../../shared/vault/log.js';
 import { readInboxRow, twinOf } from '../../shared/vault/inbox.js';
@@ -63,7 +63,7 @@ export function createGoogleKey({ folder, port, now = Date.now, fetchImpl = fetc
   return self;
 }
 
-export function createVault({ store, clock, symbols, key, portfolio, live, docId, fetchImpl = fetch, log: say = () => {} }) {
+export function createVault({ store, clock, symbols, key, portfolio, live, docId, ranking = () => null, fetchImpl = fetch, log: say = () => {} }) {
   const google = createGoogle({ token: key.token, fetchImpl });
   // ---- this PC's copy of the log ----
   const parse = row => ({ ...JSON.parse(row.json), sent: Boolean(row.sent) }), all = () => store.all('SELECT json,sent FROM book_log').map(parse);
@@ -130,7 +130,13 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
       ...loans.map(item => ({ name: item.name, kind: 'loan', qty: 1, value: -one(item.owed), day: today, account: withoutNumbers(item.account), code: item.key })),
     ];
   }
-  let shown = '', shownAt = 0, rulesFor = '';
+  let shown = '', shownAt = 0, rulesOf = '', ranked = '';
+  /** Facts come in, own ones go out, and the ranking goes into its tab when it has changed. */
+  async function showRanking(id) {
+    const own = ranking(); if (!own) return; const facts = await sync.facts(), mine = own.unsent(), there = new Set((facts ?? []).map(row => String(row.id))), out = mine.filter(row => !there.has(row.id));
+    if (out.length) await google.append(id, 'facts', out); own.sent(mine.map(row => row.id)); if (facts) own.takeFacts([...facts, ...out]);
+    const rows = own.sheetRows(), text = id + JSON.stringify(rows); if (rows && text !== ranked) { await google.replace(id, 'ranking', rows); ranked = text; }
+  }
   async function show(id) {
     const rows = portfolioRows(), text = JSON.stringify(rows.map(({ day: _, ...row }) => row)); if (id + text === shown || (clock.now() - shownAt < 5 * 60_000 && shown.startsWith(id) && JSON.parse(shown.slice(id.length)).length === rows.length)) return;
     await google.replace(id, 'portfolio', rows); shown = id + text; shownAt = clock.now();
@@ -171,8 +177,8 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
     try {
       record(); const result = await sync.run(options); record(); if (log.unsent().length) await sync.run(); const id = await sync.sheetId(); inbox = await sync.inbox();
       const there = new Set(inbox.map(row => row.id)), mine = own().filter(row => !row.sent && row.state === 'waiting'), out = mine.filter(row => !there.has(row.id)); if (out.length) await google.append(id, 'inbox', out); for (const row of mine) setOwn(row.id, { sent: true });
-      if (rulesFor !== id) { await google.rules(id); rulesFor = id; }
-      await show(id); live.tell('vault', {}); return { ...result, note: `${result.came} in, ${result.went} out` };
+      const weights = ranking()?.weights(), wanted = id + JSON.stringify(weights ?? {}); if (rulesOf !== wanted) { await google.rules(id, rulesFor(weights)); rulesOf = wanted; }
+      await show(id); await showRanking(id); live.tell('vault', {}); return { ...result, note: `${result.came} in, ${result.went} out` };
     } catch (error) { if (error.status === 401) key.forgetAccess(); log.setState({ error: error.message }); live.tell('vault', {}); throw error; }
   }
   let timer = null, soon = null;
@@ -182,6 +188,8 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
     start() { const turn = () => quietly({ whole: clock.now() - (log.state().wholeAt ?? 0) > 20 * 3_600_000 }); timer = setInterval(turn, 60_000); timer.unref?.(); turn(); },
     end() { clearInterval(timer); clearTimeout(soon); },
     changed() { if (record() && timer && key.status().ready) { clearTimeout(soon); soon = setTimeout(quietly, 3_000); soon.unref?.(); } },
+    /** Something for the sheet has changed that isn't part of the book. */
+    nudge() { if (timer && key.status().ready) { clearTimeout(soon); soon = setTimeout(quietly, 3_000); soon.unref?.(); } },
     record, run, look: async () => ({ rows: (await Promise.all(waiting().map(row => look(row)))).map(hideTrade) }), check: async (id, change) => hideTrade(await look(waiting().find(row => row.id === String(id)) ?? refuse('That row is no longer waiting', 404), change)),
     receive,
     async decide({ add = [], leave = [], costs = [], changes = {} }) {
