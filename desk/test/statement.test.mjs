@@ -21,7 +21,7 @@ test('a statement with a password becomes trades with their costs, and every uni
 test('the password is asked for, a wrong one is refused, and other files say what they are', async () => {
   const bytes = makePdf(statementPages([ONE]), 'right');
   await assert.rejects(readStatement(bytes), error => error.needsPassword && /has a password/.test(error.message)); await assert.rejects(readStatement(bytes, 'wrong'), error => error.needsPassword && /does not open/.test(error.message));
-  await assert.rejects(readStatement(Buffer.from('%PDF-1.4 nothing here')), /damaged/); await assert.rejects(read([ONE], { title: 'Consolidated Account Summary' }), /choose "Detailed"/); await assert.rejects(read([ONE], { title: 'NSDL Consolidated Account Statement' }), /NSDL or CDSL/);
+  await assert.rejects(readStatement(Buffer.from('%PDF-1.4 nothing here')), /damaged/); await assert.rejects(read([ONE], { title: 'Consolidated Account Summary' }), /choose "Detailed"/); await assert.rejects(read([ONE], { title: 'NSDL Consolidated Account Statement' }), /No holdings could be read/);
   await assert.rejects(readStatement(makePdf([[[50, 700, 'A letter about something else']]])), /No funds were found/); await assert.rejects(readStatement(makePdf([[]])), /no text in it/);
 });
 test('what does not add up is said: a missing row, units from before the period, a sign printed the wrong way', async () => {

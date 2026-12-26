@@ -6,6 +6,7 @@ import { normalizeListingIdentity, parsePortfolioPositionKey } from '../../../sh
 import { decodeAccountBackup, UNIFIED_FORMAT } from '../../../shared/portfolio/portfolioUnifiedBackup.js';
 import { dayNumber } from '../clock.mjs';
 import { STATEMENT_FORMAT } from './statement.mjs';
+import { NOTE_FORMAT } from '../../../shared/files/contractNote.js';
 
 const WORKSPACE_FORMAT = 'nw-market-workspace-backup-v1', MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
 const refuse = message => { throw Object.assign(new Error(message), { status: 400 }); };
@@ -41,6 +42,7 @@ function readJson(text) {
   }
   if (file?.schema === 'market-lists-v1') { try { return { what: 'lists', ...parseMarketLists(text) }; } catch (error) { refuse(error.message); } }
   if (file?.format === STATEMENT_FORMAT) return readFunds(file);
+  if (file?.format === NOTE_FORMAT) return readTrades(file);
   return refuse('This page knows the files from Settings > Market records and CSV files. This is something else');
 }
 /** What the page read from a CAMS or KFintech statement. Only trades and fund names come here, not the file and nothing personal. */
@@ -49,6 +51,12 @@ function readFunds({ rows, funds, folios, from, to, warnings, opening, undone, t
   const text = value => String(value ?? '').slice(0, 160), list = value => (Array.isArray(value) ? value : []);
   return { what: 'statement', rows: rows.map(row => ({ day: row?.day, seq: Number(row?.seq) || 0, kind: text(row?.kind), qty: row?.qty, price: row?.price, charges: row?.charges, note: text(row?.note), said: { isin: text(row?.said?.isin) || null, symbol: text(row?.said?.symbol) } })),
     about: { funds, folios, from, to, undone, tax, stray, warnings: list(warnings).slice(0, 40).map(item => ({ name: text(item.name), day: item.day, off: item.off })), opening: list(opening).slice(0, 40).map(item => ({ name: text(item.name), units: item.units })) } };
+}
+/** What the page read from a contract note: the trades and their costs, nothing about you. */
+function readTrades({ rows, broker, number, about }) {
+  if (!Array.isArray(rows) || rows.length > 20_000) refuse('That contract note could not be read'); const text = value => String(value ?? '').slice(0, 120);
+  return { what: 'note', broker: text(broker), rows: rows.map(row => ({ day: row?.day, seq: Number(row?.seq) || 0, kind: row?.kind === 'sell' ? 'sell' : 'buy', qty: Number(row?.qty), price: Number(row?.price), charges: row?.charges === null || row?.charges === undefined ? null : Number(row.charges), note: text(row?.note), said: { isin: text(row?.said?.isin) || null, symbol: text(row?.said?.symbol) } })),
+    about: { number: text(number), broker: text(broker), trades: Number(about?.trades) || 0, whole: about?.whole ?? null, charges: about?.charges ?? null, left: Number(about?.left) || 0, bad: (Array.isArray(about?.bad) ? about.bad : []).slice(0, 20).map(text) } };
 }
 /** The old page's order of a day is kept, because its totals depend on it. */
 function accountsOf(files) {
