@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { cleanTitle, eventsOf, isOffTopic, topicsOf, withoutOutlet } from './words/headline.js';
 import { companiesIn, fundsIn } from './words/match.js';
 import { toneOf } from './words/tone.js';
+import { storyProblem } from './check.mjs';
 import { inMoneyPages, isOfficial, siteOf } from './outlets.mjs';
 
 export const INDIA = 5.5 * 3_600_000;
@@ -31,8 +32,9 @@ export function makeStory({ title: raw, url: address, at, articleTone = null }) 
   // Other pages name a company in passing. There it counts only among business news or with a word about money.
   if ((companies.length || funds.length) && !topics.length && !inMoneyPages(site, url) && !eventsOf(title).length) return null;
   const events = companies.length ? eventsOf(title) : [];
-  return {
+  const story = {
     id: recordId(url), at: timeOf(at), title, site, url, ...(companies.length ? { companies } : {}), ...(funds.length ? { funds } : {}),
     ...(topics.length ? { topics } : {}), ...(events.length ? { events } : {}), tone: toneOf(title), ...(articleTone === null ? {} : { article_tone: articleTone }),
   };
+  return storyProblem(story) ? null : story;
 }

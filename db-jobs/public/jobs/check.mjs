@@ -17,6 +17,8 @@ function rowProblem(row, shape, more = {}) {
   }
   return shape === STORY && !(Number.isInteger(row.tone) && Math.abs(row.tone) <= 3) ? 'tone is not as it should be' : null;
 }
+/** What is wrong with one line of the news, or null. The programs ask this before they keep a line, so one odd headline never holds up the rest. */
+export const storyProblem = row => rowProblem(row, STORY, lists) ?? (PERSONAL.test(row.title) ? 'holds something personal' : null);
 /** What is wrong with a file, or null. */
 export function problemIn(name, text) {
   if (!PLACES.some(place => place.test(name))) return 'has no place here';

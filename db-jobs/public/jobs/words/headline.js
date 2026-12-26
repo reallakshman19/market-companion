@@ -5,9 +5,11 @@ const decode = text => text
   .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(Math.min(0x10ffff, parseInt(code, 16))))
   .replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_, name) => ENTITIES[name]);
 
+/** Marks that old Windows pages send where others expect a control character. */
+const WINDOWS = Object.freeze({ '\u0085': '…', '\u0091': '‘', '\u0092': '’', '\u0093': '“', '\u0094': '”', '\u0095': '•', '\u0096': '–', '\u0097': '—' });
 /** Plain text only. Decoded twice because some feeds escape their markup. */
 export function cleanTitle(raw) {
-  const text = decode(decode(String(raw ?? ''))).replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g, ' '); // eslint-disable-line no-control-regex
+  const text = decode(decode(String(raw ?? ''))).replace(/<[^>]*>/g, '').replace(/[\u0085\u0091-\u0097]/g, mark => WINDOWS[mark]).replace(/\p{Cc}/gu, ' ');
   return text.replace(/\s+/g, ' ').trim().slice(0, 240);
 }
 /** Many pages add the outlet's name behind the headline: "Rupee gains | Mint". */
