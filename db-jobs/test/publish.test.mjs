@@ -31,3 +31,10 @@ test('the page goes out whole and without a past, and a private name stops it', 
   for (const words of ['NWv-7', 'see market-companion', 'by someone@example.com', 'reallakshman19']) { fs.writeFileSync(path.join(site, 'index.html'), words); assert.throws(() => publishSite(store, 'k', site), /Not published/, words); }
   fs.writeFileSync(path.join(site, 'index.html'), 'https://raw.githubusercontent.com/reallakshman-web/Market_DB/main/a'); assert.equal(publishSite(store, 'k', site), 'Published');
 });
+
+test('the archive saves its data under its own name, also while a folder is still missing', t => {
+  const store = folder(t), copy = folder(t); git(store, 'init', '-q', '--bare', '-b', 'main'); publishPrograms(store, 'made-up-key', { seed: 'none' }); git(copy, 'clone', '-q', store, '.');
+  const save = () => execFileSync('bash', ['jobs/save.sh'], { cwd: copy, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  fs.mkdirSync(path.join(copy, 'news/2026'), { recursive: true }); fs.writeFileSync(path.join(copy, 'news/2026/2026-12-24.jsonl'), '{}\n'); fs.writeFileSync(path.join(copy, 'stray.txt'), 'x'); save();
+  const names = git(store, 'ls-tree', '-r', '--name-only', 'main').split('\n'); assert.ok(names.includes('news/2026/2026-12-24.jsonl') && !names.includes('stray.txt')); assert.equal(git(store, 'log', '-1', '--format=%an %ae', 'main'), 'Market_DB Market_DB@localhost'); assert.match(save(), /Nothing new/);
+});

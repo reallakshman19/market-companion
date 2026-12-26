@@ -3,7 +3,9 @@
 set -euo pipefail
 git config user.name Market_DB
 git config user.email Market_DB@localhost
-git add -A -- news official companies funds mood coverage.csv
+for name in news official companies funds mood coverage.csv; do
+  if [ -e "$name" ]; then git add -A -- "$name"; fi
+done
 if git diff --cached --quiet; then echo "Nothing new"; exit 0; fi
 git commit -q -m "Update"
 for turn in 1 2 3; do

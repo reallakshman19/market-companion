@@ -37,7 +37,9 @@ jobs:
     concurrency:
       group: archive
     steps:
+      # Reading took a while, so this starts from the newest state.
       - uses: actions/checkout@v4
+        with: { ref: main }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/download-artifact@v4
