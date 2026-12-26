@@ -6,6 +6,7 @@ import { eventColumns } from '../columns.js';
 import { dayText, formatDay, formatNumber, NONE } from '../format.js';
 import { News, SymbolHead } from '../panels/Market.jsx';
 import { AddToList } from '../parts/AddToList.jsx';
+import { Answers } from '../parts/Answers.jsx';
 import { Compare } from '../parts/Compare.jsx';
 import { Ranking } from '../parts/Ranking.jsx';
 import { Rules } from '../parts/Rules.jsx';
@@ -132,5 +133,5 @@ const Screener = () => {
   const { data } = useData('/data', { every: 60_000 }), held = data?.companies.held ?? 0, left = data?.companies.left ?? 0;
   return <Rules screens note={data && data.token.state !== 'ready' ? NO_TOKEN : `Figures held for ${formatNumber(held, 0)} companies.${data?.companies.running ? ` ${formatNumber(left, 0)} more are on their way, the most traded first.` : ''}`} />;
 };
-const VIEWS = { stock: Stock, screener: Screener, compare: Comparison, value: IndexValue, ranking: Ranking };
+const VIEWS = { stock: Stock, screener: Screener, compare: Comparison, value: IndexValue, ranking: Ranking, answers: Answers };
 export default function Invest({ sub, item }) { const View = VIEWS[sub] ?? Stock; return <View item={item} />; }
