@@ -1,6 +1,11 @@
 /** Contract notes and the statements of NSDL and CDSL, as files the test writes itself. Nothing in them is real. */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
+import { programFiles } from '../../checks/pack_desk.mjs';
 import { createBook } from '../../web/data/bookStore.js';
 import { readShared } from '../../shared/files/toInbox.js';
 import { readStatement } from '../page/statementFile.js';
@@ -49,4 +54,10 @@ test('a file shared with the phone fills its inbox once, whatever kind of file b
   const kept = { rows: [], notes: {} }, storage = { load: async () => kept, putRows: async rows => { kept.rows.push(...rows); }, putNotes: async notes => { kept.notes = notes; } }, book = createBook({ storage, key: { client: () => null, ready: () => false } }); await book.ready;
   assert.equal(book.receive(first.rows), 2); assert.equal(book.receive(csv.rows), 0); assert.equal(book.get().waiting.length, 2); book.leave(first.rows[0]); assert.equal(book.get().waiting.length, 1); assert.equal(book.receive(first.rows), 0, 'what was left out stays out');
   for (const [text, pattern] of [['', /empty/], ['{"a":1}', /copy made by this app/], ['Symbol,Quantity,Average price\nINFY,3,5\n', /what you hold.*on your PC/], ['hello there', /No line with headings/]]) await assert.rejects(read(Buffer.from(text)), pattern); await assert.rejects(read(makePdf(dematPages([{ broker: 'X', shares: [['INE009A01021', 'INFOSYS LIMITED', 1, 5]] }]).pages)), /what you hold/);
+});
+test('the download has all it needs to open a PDF by itself, away from this project', t => {
+  const root = path.resolve(import.meta.dirname, '../..'), folder = fs.mkdtempSync(path.join(os.tmpdir(), 'packed desk ')); t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  for (const file of programFiles()) { fs.mkdirSync(path.dirname(path.join(folder, file)), { recursive: true }); fs.copyFileSync(path.join(root, file), path.join(folder, file)); } fs.writeFileSync(path.join(folder, 'package.json'), '{"type":"module"}'); fs.writeFileSync(path.join(folder, 'note.pdf'), makePdf(notePages(TRADES).pages, 'ABCDE1234F'));
+  fs.writeFileSync(path.join(folder, 'try.mjs'), "import fs from 'node:fs'; import { readShared } from './shared/files/toInbox.js'; console.log(JSON.stringify((await readShared({ name: 'note.pdf', bytes: new Uint8Array(fs.readFileSync('note.pdf')), password: 'ABCDE1234F' })).rows.map(row => [row.name, row.qty])));");
+  assert.deepEqual(JSON.parse(execFileSync(process.execPath, ['try.mjs'], { cwd: folder, encoding: 'utf8' })), [['INFY', 15], ['TCS', 3]]);
 });
