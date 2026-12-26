@@ -340,7 +340,7 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
   /** The columns you once chose for a broker's layout, by its headings. */
   const layoutId = headers => 'l' + createHash('sha256').update(headers.join('\n').toLowerCase()).digest('hex').slice(0, 24);
   /** Holds the file while you look at it. Nothing is kept until you say so. */
-  function open(name, text, account) { upload = { id: String(clock.now()), name: cleanText(name, 120) || 'File', ...readFile(name, text) }; const kept = upload.what === 'csv' && store.doc('layout', layoutId(upload.headers)); if (kept) { upload.map = kept.map; upload.order = kept.order; upload.remembered = true; } return preview({ id: upload.id, account }); }
+  function open(name, text, account) { upload = { id: String(clock.now()), name: cleanText(name, 120) || 'File', ...readFile(name, text) }; const kept = upload.what === 'csv' && store.doc('file-columns', layoutId(upload.headers)); if (kept) { upload.map = kept.map; upload.order = kept.order; upload.remembered = true; } return preview({ id: upload.id, account }); }
   function planned(options) {
     if (upload?.id !== String(options.id)) refuse('Choose the file again');
     const counts = new Map(); for (const row of rows()) counts.set(same(row), (counts.get(same(row)) ?? 0) + 1);
@@ -386,7 +386,7 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
       for (const mark of what.prices ?? []) { const key = find(mark.said) ?? 'OWN|' + mark.said.exchange + ':' + mark.said.symbol; put('holding', docId(key), { key, price: mark.price, day: mark.day }); }
       return made;
     });
-    if (what.what === 'csv' && (Object.keys(options.map ?? {}).length || options.order)) store.putDoc('layout', layoutId(what.headers), { map: { ...what.map, ...options.map }, order: options.order ?? what.order });
+    if (what.what === 'csv' && (Object.keys(options.map ?? {}).length || options.order)) store.putDoc('file-columns', layoutId(what.headers), { map: { ...what.map, ...options.map }, order: options.order ?? what.order });
     upload = null; for (const [kind, id] of store.doc('import', result.batch).made) live.tell('doc', { kind, id });
     return result;
   }

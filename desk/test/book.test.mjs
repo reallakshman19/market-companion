@@ -103,10 +103,10 @@ test('a name that was asked about goes in once it is chosen, and foreign shares 
   assert.equal((await ask('/portfolio/own', { rows: [{ what: '<script>alert(1)</script>', much: '1', kind: 'property' }] })).rows[0].name.includes('<'), false);
 });
 test('columns chosen once are remembered for that layout', async t => {
-  const { ask } = await program(t), text = 'Date,Side,Symbol,Quantity,Price,Fee,Other cost\n2026-02-03,buy,INFY,10,1500,1,7\n';
+  const { app, ask } = await program(t), text = 'Date,Side,Symbol,Quantity,Price,Fee,Other cost\n2026-02-03,buy,INFY,10,1500,1,7\n';
   const first = await ask('/portfolio/open', { name: 'a.csv', text }); assert.equal(first.rows[0].charges, 1); assert.equal(first.remembered, false);
   await ask('/portfolio/import', { id: first.id, map: { charges: 6 } });
-  const second = await ask('/portfolio/open', { name: 'b.csv', text: text.replace('02-03', '02-04') }); assert.equal(second.remembered, true); assert.equal(second.rows[0].charges, 7);
+  const second = await ask('/portfolio/open', { name: 'b.csv', text: text.replace('02-03', '02-04') }); assert.equal(second.remembered, true); assert.equal(second.rows[0].charges, 7); assert.equal(app.store.docs('layout').length, 0, 'this is no layout of a desk');
 });
 test('older data is copied before it changes its form', t => {
   const home = fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/tmp', 'book-')), file = path.join(home, 'market-b.sqlite'); t.after(() => fs.rmSync(home, { recursive: true, force: true }));
