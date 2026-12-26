@@ -75,7 +75,13 @@ export function createServer({ app, api, auth, site, log = () => {} }) {
       // Google sends the browser back here from its own site, so there is no cookie. The random words of this sign-in are what counts.
       if (url.pathname === API + '/google/back' && request.method === 'GET' && app.googleKey) {
         let words = 'Signed in. You can close this tab and go back to Market_Desk.';
-        try { await app.googleKey.take(url.searchParams); app.vault.signedIn(); } catch (error) { words = app.googleKey.hide(error.message); }
+        const forMail = app.mail?.key.asks(url.searchParams.get('state'));
+        try { if (forMail) { await app.mail.key.take(url.searchParams); app.mail.signedIn(); } else { await app.googleKey.take(url.searchParams); app.vault.signedIn(); } } catch (error) { words = app.googleKey.hide(error.message); }
+        return plain(response, 200, words);
+      }
+      if (url.pathname === API + '/zerodha/back' && request.method === 'GET' && app.kite) {
+        let words = 'Signed in to Zerodha. You can close this tab and go back to Market_Desk.';
+        try { await app.kite.take(url.searchParams); app.live.tell('vault', {}); } catch (error) { words = app.kite.hide(error.message); }
         return plain(response, 200, words);
       }
       if (url.pathname.startsWith('/api/')) {

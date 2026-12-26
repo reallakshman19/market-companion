@@ -144,3 +144,4 @@
 .mb-inbox-row { padding: 10px 0; border-bottom: 1px solid var(--ms-line, currentColor); }
 .mb-inbox-row p { margin: 0 0 4px; }
 .mb-inbox-row:last-child { border-bottom: 0; }
+.mb h3.mb-next { margin-top: 14px; }

@@ -97,7 +97,6 @@ export function WidgetBox({ title, sources, links = [], note = null, controls = 
   const allowed = useWidgetsAllowed(), online = useOnline();
   const active = allowed && inSlot;
   const [trusted, setTrusted] = useState(false);
-  useOnPage(sources);
   const [home, setHome] = useState(0);
   const [choice, setChoice] = useState(0);
   const [round, setRound] = useState(0);
@@ -106,6 +105,9 @@ export function WidgetBox({ title, sources, links = [], note = null, controls = 
   const [failed, setFailed] = useState({});
   const [late, setLate] = useState(null);
   const [heights, setHeights] = useState({});
+
+  // A box far from the screen isn't loaded, so nobody misses its provider. While the first source shows, the others are only a reserve.
+  useOnPage(!active ? [] : shown?.choice === home ? [sources[home]] : sources);
 
   const frameAt = index => sources[index] && { key: `${index}|${round}|${sources[index].src}`, source: sources[index], choice: index, round };
   const first = frameAt(choice), second = frameAt(choice + 1);

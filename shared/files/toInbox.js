@@ -9,6 +9,16 @@ const dayText = day => String(day).replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3'),
 const starts = (bytes, text) => new TextDecoder().decode(bytes.subarray(0, 1024)).includes(text);
 async function markOf(text) { const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))); return [...hash.subarray(0, 9)].map(value => value.toString(16).padStart(2, '0')).join(''); }
 
+/** Trades as rows of the inbox. The fills of one day are one row, and the same trade gets the same number wherever it comes from. */
+export async function inboxRows(found, { by = 'file', broker = '', proof = '', now = Date.now() } = {}) {
+  const joined = joinFills(found.map(row => ({ ...row, key: row.said ? row.said.isin || row.said.symbol || row.said.key || row.said.code : 'cash' }))), seen = new Map(), rows = [];
+  for (const row of joined) {
+    const saying = [row.day, row.key, row.kind, round(row.qty, 9), row.price === null ? '' : round(row.price, 7)].join('|').toUpperCase(), turn = (seen.get(saying) ?? 0) + 1; seen.set(saying, turn);
+    rows.push({ id: `I-f${await markOf(`${saying}|${turn}`)}`, made: new Date(now).toISOString().slice(0, 10), by, act: row.kind, kind: /^INF/.test(row.said?.isin ?? '') ? 'fund' : '', name: row.said ? String(row.said.symbol || row.said.isin || row.said.code || '') : '', qty: round(row.qty, 12), price: row.price === null ? '' : round(row.price, 12), currency: 'INR', day: dayText(row.day), account: withoutNumbers(row.account || broker), proof, state: 'waiting', charges: row.charges === null || row.charges === undefined ? '' : round(row.charges, 8), isin: row.said?.isin ?? '', number: '' });
+  }
+  return rows;
+}
+
 /** { what, about, rows }. The same trade always gets the same number, so a file that is shared twice counts once. */
 export async function readShared({ name = '', bytes, password, now = Date.now() }) {
   if (!bytes?.length) say('That file is empty.'); if (bytes.length > MOST) say('That file is too large.');
@@ -23,10 +33,6 @@ export async function readShared({ name = '', bytes, password, now = Date.now() 
     found = all.filter(row => !row.why); missed = all.filter(row => row.why && !row.quiet).length; proof = `File ${withoutNumbers(name).slice(0, 60)}`.trim(); about = { options: 0, unread: missed, costs: found.some(row => row.charges !== null) };
     if (!found.length) say('No trades were found in it.');
   }
-  const joined = joinFills(found.map(row => ({ ...row, key: row.said ? row.said.isin || row.said.symbol || row.said.key || row.said.code : 'cash' }))), seen = new Map(), rows = []; if (joined.length > ROWS) say(`It holds ${joined.length} rows. Open a file this long on your PC: Portfolio, Import.`);
-  for (const row of joined) {
-    const saying = [row.day, row.key, row.kind, round(row.qty, 9), row.price === null ? '' : round(row.price, 7)].join('|').toUpperCase(), turn = (seen.get(saying) ?? 0) + 1; seen.set(saying, turn);
-    rows.push({ id: `I-f${await markOf(`${saying}|${turn}`)}`, made: new Date(now).toISOString().slice(0, 10), by: 'file', act: row.kind, kind: /^INF/.test(row.said?.isin ?? '') ? 'fund' : '', name: row.said ? String(row.said.symbol || row.said.isin || row.said.code || '') : '', qty: round(row.qty, 12), price: row.price === null ? '' : round(row.price, 12), currency: 'INR', day: dayText(row.day), account: withoutNumbers(row.account || broker), proof, state: 'waiting', charges: row.charges ?? '', isin: row.said?.isin ?? '', number: '' });
-  }
+  const rows = await inboxRows(found, { broker, proof, now }); if (rows.length > ROWS) say(`It holds ${rows.length} rows. Open a file this long on your PC: Portfolio, Import.`);
   return { what: proof.startsWith('Contract') ? 'note' : 'table', about, rows };
 }

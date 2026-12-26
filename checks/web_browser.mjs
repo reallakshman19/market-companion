@@ -107,6 +107,7 @@ function replies() {
     if (url.origin + '/' === BASE) return route.continue();
     state.asked.push(url.hostname + url.pathname);
     if (state.boxes === 'gone' && PROVIDERS.includes(url.hostname)) return route.abort('blockedbyclient');
+    if (state.boxes === 'one' && url.hostname === 's.tradingview.com') return route.abort('blockedbyclient');
     if (state.boxes === 'cut' && url.hostname === 's.tradingview.com') return route.abort('connectionreset');
     if (route.request().resourceType() === 'document') {
       if (state.boxes === 'held' && url.hostname === 's.tradingview.com') await state.release;
@@ -369,6 +370,11 @@ async function checkGone(browser, size) {
   await shot('all-providers');
   for (const [name, search, own] of [['today', '', /USD\/INR\s+\d[\s\S]*from index funds/], ['sectors', '?tab=indices&sub=sectors', /NIFTY Financials/], ['world', '?tab=indices&sub=world', /Google Finance[\s\S]*Headlines/], ['research', '?tab=stocks&sub=research&key=RELIANCE', /did not answer/], ['calendar', '?tab=news&sub=calendar', /Crypto and economy/]]) { await go(page, search); await until(name + ' says nothing of its own', own); }
   await go(page, '?status=1'); if (!/Index fund|Instead:/i.test(await page.locator('.ms-status').innerText())) say('Status does not name the stand-ins'); await shot('status');
+  // Only Plenitude is back. On a phone every box of Today has it as its first source, and then nobody misses the reserve.
+  if (size.phone) {
+    await go(page, ''); await until('Today does not say that nobody answered', /do(?:es)? not answer/); state.boxes = 'one'; await jump(page, state, 20_000); await page.getByRole('button', { name: /^Refresh Today/ }).click();
+    await until('the reserve is missed although the first source is back', /^(?![\s\S]*(?:do not|does not) answer)[\s\S]*From Plenitude/, 1_000, 500);
+  }
   state.boxes = 'ok'; await go(page, '?tab=indices'); await jump(page, state, 20_000); await page.getByRole('button', { name: 'Refresh Indices, India' }).click();
   // The boxes load in real time. Moving the clock on 25 times as fast would run past their time limit on a slow computer.
   await until('the boxes did not come back', /^(?![\s\S]*(?:do not|does not) answer)[\s\S]*From Plenitude/, 1_000, 500); if (/from index funds/.test(await words())) say('the index funds stayed after the box came back');

@@ -8,12 +8,12 @@ import { tempFolder } from './helpers.mjs';
 import { madeUpMarket, START } from './madeUpMarket.mjs';
 
 const TOKEN = 'made-up-token-for-tests-0123456789';
-export async function program(t, { token = TOKEN, pull = true, google = null } = {}) {
+export async function program(t, { token = TOKEN, pull = true, google = null, broker = null } = {}) {
   const places = tempFolder(); let time = START;
   const now = () => time, market = madeUpMarket({ token: TOKEN, now }), tokens = createTokenBox({ folder: places.secrets, now });
   if (token) tokens.save(token);
   // The clock jumps over every wait inside a rate limit.
-  const fetchImpl = google ? (address, options) => (/googleapis\.com$/.test(new URL(address).host) ? google.fetchImpl(address, options) : market.fetchImpl(address, options)) : market.fetchImpl, googleKey = google && createGoogleKey({ folder: places.secrets, port: 4310, now, fetchImpl });
+  const fetchImpl = google ? (address, options) => (broker && new URL(address).host === 'api.kite.trade' ? broker.fetchImpl(address, options) : /googleapis\.com$/.test(new URL(address).host) ? google.fetchImpl(address, options) : market.fetchImpl(address, options)) : market.fetchImpl, googleKey = google && createGoogleKey({ folder: places.secrets, port: 4310, now, fetchImpl });
   const app = createApp({ paths: places, tokens, googleKey, now, fetchImpl, WebSocketImpl: class { constructor() { this.readyState = 0; } close() {} send() {} }, makeWorld: market.makeWorld, wait: (work, ms) => { time += ms; setImmediate(work); }, log: () => {} });
   t.after(() => app.stop());
   await app.symbols.refresh(); app.world.start(); if (pull) await app.board.pull();
