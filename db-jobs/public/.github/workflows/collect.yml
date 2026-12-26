@@ -13,9 +13,9 @@ jobs:
     timeout-minutes: 20
     steps:
       # A run may have waited for another one, so it starts from the newest state.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with: { ref: main }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - run: node jobs/collect.mjs
       - run: node jobs/check.mjs .
