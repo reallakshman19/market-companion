@@ -1,0 +1,20 @@
+/* Settings: how the app looks, and the reader's own files. */
+.settings { display: grid; gap: 18px; max-width: 760px; margin: 0 auto; padding: 16px; font-size: 0.778rem; }
+.settings h1 { font-size: 1rem; }
+.settings h2 { font-size: 0.889rem; }
+.settings a { color: var(--accent-secondary); }
+.settings section { display: grid; gap: 10px; }
+.settings section > label { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 44px; }
+.settings select { min-height: 40px; padding: 0 10px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-secondary); color: var(--text-primary); font: inherit; }
+.market-records { display: grid; gap: 10px; max-width: 720px; font-size: 0.778rem; line-height: 1.5; }
+.market-records :is(h2, h3, p) { margin: 0; }
+.market-records h3 { margin-top: 10px; font-size: 0.778rem; }
+.market-records-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.market-records :is(button, summary, a) { min-height: 44px; }
+.market-records a { display: inline-flex; align-items: center; }
+.market-records-preview { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border-default); border-radius: 8px; }
+.market-records details { display: grid; gap: 8px; }
+.market-records details label { display: flex; gap: 8px; align-items: center; min-height: 44px; flex-wrap: wrap; }
+.market-records button { padding: 0 14px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-secondary); color: var(--text-primary); font: inherit; cursor: pointer; }
+.market-records button.btn--primary { border-color: var(--accent-primary); }
+.market-records button:disabled { opacity: .5; cursor: default; }

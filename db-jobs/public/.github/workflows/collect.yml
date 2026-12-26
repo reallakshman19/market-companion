@@ -1,0 +1,22 @@
+name: Collect
+on:
+  schedule:
+    - cron: '23 */3 * * *'
+  workflow_dispatch:
+concurrency:
+  group: archive
+permissions:
+  contents: write
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # A run may have waited for another one, so it starts from the newest state.
+      - uses: actions/checkout@v6
+        with: { ref: main }
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: node jobs/collect.mjs
+      - run: node jobs/check.mjs .
+      - run: bash jobs/save.sh

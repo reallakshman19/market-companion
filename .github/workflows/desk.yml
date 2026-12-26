@@ -1,0 +1,49 @@
+name: Market_Desk for Windows
+# Started by hand, because Windows minutes cost more. It starts Market_Desk the way a person does, tests it there, and keeps the ZIP as a private release.
+on:
+  workflow_dispatch:
+    inputs:
+      release: { description: 'Keep the ZIP as a release', type: boolean, default: false }
+  push:
+    tags: ['desk-*']
+permissions:
+  contents: write
+jobs:
+  windows:
+    name: Market_Desk on Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        # A folder with spaces, as people have them.
+        working-directory: My Files/Market app
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with: { path: My Files/Market app, persist-credentials: false }
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: Start it with run_market_desk.bat, crash it, cut the power
+        run: node checks/desk_windows.mjs
+      - name: Test the program
+        if: success() || failure()
+        run: npm run test:desk
+      - name: Use the page in Edge
+        if: success() || failure()
+        env:
+          MARKET_BROWSER_EXECUTABLE: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
+        run: npm run test:desk:page
+      - name: Extract the download as a person would, and start it there
+        run: |
+          node checks/pack_desk.mjs ../download
+          powershell -NoProfile -Command "Expand-Archive -LiteralPath '../download/market-desk.zip' -DestinationPath '../Extracted here'"
+          # Inside the profile, as on a real PC, so the data is closed to other Windows users. The first run's data is beside it.
+          export LOCALAPPDATA="$LOCALAPPDATA\\second-person"
+          node checks/desk_windows.mjs --folder "../Extracted here/Market-Desk"
+      - name: Keep it as a release
+        if: inputs.release || github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "JSON.parse(require('fs').readFileSync('../download/market-desk.json')).id")
+          gh release create "download-$version" ../download/market-desk.zip ../download/market-desk.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Market_Desk $(date +%F)" --notes "Extract the ZIP, then start run_market_desk.bat. START HERE.txt says the rest."

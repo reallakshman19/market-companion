@@ -1,0 +1,37 @@
+name: Publish
+# The archive's programs and Market_Web go to the public repository. The Desk download goes to this repository's own releases.
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: ['Market_Desk for Windows']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      what: { description: 'look, or all', default: all }
+permissions:
+  contents: read
+concurrency:
+  group: publish
+jobs:
+  public:
+    name: Archive and Market_Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MARKET_DB_TOKEN: ${{ secrets.MARKET_DB_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - if: inputs.what != 'look'
+        run: |
+          npm ci --no-audit --no-fund
+          npm run web:build
+          # The label of the newest download, so that a copy of Market_Desk can see that it is old.
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern market-desk.json --dir web/dist || echo 'No download yet'
+          node db-jobs/publish.mjs programs
+          node db-jobs/publish.mjs site
+      - run: node db-jobs/publish.mjs look
