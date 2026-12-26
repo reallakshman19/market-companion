@@ -26,7 +26,14 @@ export function lotTax(kind, bought, day, rules = TAX_RULES) {
 function nextDay(day) { const date = new Date(Date.UTC(Math.floor(day / 10_000), Math.floor(day / 100) % 100 - 1, day % 100 + 1)); return Number(date.toISOString().slice(0, 10).replaceAll('-', '')); }
 
 /** Every lot sold, with its gain and how it is taxed. */
-export const lotsSold = (sales, kindOf, rules) => sales.flatMap(sale => sale.parts.map(part => ({ key: sale.key, name: sale.name, account: sale.account, sold: sale.day, ...part, gain: part.net - part.cost, kind: kindOf(sale), tax: lotTax(kindOf(sale), part.bought, sale.day, rules) })).filter(part => part.tax));
+/** A purchase whose day is only partly known counts when every day it can mean gives the same answer. Null otherwise. */
+export function partTax(kind, part, day, rules) {
+  if (part.bought) return lotTax(kind, part.bought, day, rules);
+  if (!part.from) return ['coin', 'none'].includes(kind) ? lotTax(kind, day, day, rules) : null;
+  const first = lotTax(kind, part.from, day, rules), last = lotTax(kind, Math.min(part.to, day), day, rules);
+  return first && last && first.long === last.long && first.rate === last.rate ? { ...first, turns: first.long ? first.turns : null } : null;
+}
+export const lotsSold = (sales, kindOf, rules) => sales.flatMap(sale => sale.parts.filter(part => part.cost !== null).map(part => ({ key: sale.key, name: sale.name, account: sale.account, sold: sale.day, ...part, gain: part.net - part.cost, kind: kindOf(sale), tax: partTax(kindOf(sale), part, sale.day, rules) })).filter(part => part.tax));
 
 /** Takes a loss off gains, the most heavily taxed first, and returns what is left of it. */
 function useLoss(loss, pots) {

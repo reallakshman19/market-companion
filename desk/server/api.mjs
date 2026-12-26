@@ -180,6 +180,7 @@ export function createApi(app) {
     },
     'POST /portfolio/preview': ({ body }) => portfolio.preview(body),
     'POST /portfolio/import': ({ body }) => { const result = portfolio.take(body); app.keepLists(); alerts.load(); return result; },
+    'POST /portfolio/own': async ({ body }) => { if (!await app.knowNames()) fail('The lists of shares and funds have not arrived yet, so names can\'t be matched. Check the internet connection and try again in a few minutes', 503); return body.keep ? portfolio.takeOwn(body.rows, body.asOf, body.name) : portfolio.lookAtOwn(body.rows, body.asOf); },
     'GET /portfolio/imports': () => portfolio.imports(),
     'DELETE /portfolio/imports/:id': ({ id }) => { const result = portfolio.undo(idOf(id)); app.keepLists(); alerts.load(); return result; },
     'GET /trades': ({ query }) => portfolio.trades(accountOf(query)),

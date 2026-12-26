@@ -8,8 +8,12 @@
  *   bonus                qty new units for each one held, at no cost, as a lot of its own
  *   charge               qty × price paid for something else, such as the yearly demat fee
  *   deposit, withdraw    money into and out of the account. Only then does an account have cash of its own
+ *   hold                 at the end of this day, qty units were held. `bought` says when they were bought, as far as it is known,
+ *                        and price what each cost, or null. Units the other rows already explain are not counted again
  */
-export const KINDS = Object.freeze({ buy: 'Buy', sip: 'SIP', sell: 'Sell', dividend: 'Dividend', split: 'Split', bonus: 'Bonus', charge: 'Charge', deposit: 'Money in', withdraw: 'Money out' });
+import { rangeOf } from '../../../shared/book/when.js';
+
+export const KINDS = Object.freeze({ buy: 'Buy', sip: 'SIP', sell: 'Sell', dividend: 'Dividend', split: 'Split', bonus: 'Bonus', charge: 'Charge', deposit: 'Money in', withdraw: 'Money out', hold: 'Held' });
 const TINY = 1e-8;
 
 /** Takes units from the oldest lots first. Null when there are not enough. */
@@ -18,18 +22,22 @@ export function relieve(lots, qty) {
   let left = qty;
   for (const lot of lots) {
     if (left <= TINY) { rest.push(lot); continue; }
-    const units = lot.qty - left <= TINY ? lot.qty : left, cost = units === lot.qty ? lot.cost : lot.cost * units / lot.qty;
+    const units = lot.qty - left <= TINY ? lot.qty : left, cost = units === lot.qty || lot.cost === null ? lot.cost : lot.cost * units / lot.qty;
     parts.push({ ...lot, qty: units, cost });
-    if (lot.qty - units > TINY) rest.push({ ...lot, qty: lot.qty - units, cost: lot.cost - cost });
+    if (lot.qty - units > TINY) rest.push({ ...lot, qty: lot.qty - units, cost: lot.cost === null ? null : lot.cost - cost });
     left -= units;
   }
   return left > TINY ? null : { parts, lots: rest };
 }
+/** Known to the day, and at a known cost. Only such units can have a yearly return. */
+export const isExact = lot => lot.cost !== null && (lot.level ?? 'day') === 'day';
 const units = value => Number(value.toFixed(4)).toLocaleString('en-IN', { maximumFractionDigits: 4 });
 
 /** Rows must come in order. */
 export function replay(rows) {
-  const book = new Map(), accounts = new Map(), sales = [], dividends = [], problems = [];
+  const book = new Map(), accounts = new Map(), sales = [], dividends = [], problems = [], openings = [], lists = new Map();
+  // One list can name a holding more than once, for example with two purchases. Together they say what was held.
+  for (const row of rows) if (row.kind === 'hold') { const id = [row.account, row.key, row.day].join('\n'); if (!lists.has(id)) lists.set(id, []); lists.get(id).push(row); }
   const accountOf = name => { if (!accounts.has(name)) accounts.set(name, { name, cash: 0, funded: false, dividends: 0, charges: 0, realized: 0, flows: [] }); return accounts.get(name); };
   for (const row of rows) {
     const own = accountOf(row.account), amount = (row.qty ?? 0) * (row.price ?? 0), charges = row.charges ?? 0, day = row.day;
@@ -40,17 +48,33 @@ export function replay(rows) {
     const item = book.get(id);
     if (row.name) item.name = row.name;
     if (['buy', 'sip', 'sell'].includes(row.kind) && (row.charges === null || row.charges === undefined)) item.noCharges = true;
-    if (row.kind === 'buy' || row.kind === 'sip') {
+    if (row.kind === 'hold') {
+      const list = lists.get([row.account, row.key, day].join('\n')); if (list[0] !== row) continue;
+      const total = list.reduce((all, each) => all + each.qty, 0); let left = total - item.qty;
+      if (left < -TINY) { problems.push({ id: row.id, key: row.key, text: `${item.name}: your list of ${sayDay(day)} has ${units(total)}, but the trades before it give ${units(item.qty)}` }); continue; }
+      // The balance is known again, whatever was missing before it.
+      item.broken = false;
+      for (const each of [...list].sort((a, b) => (rangeOf(a.bought).from ?? 0) - (rangeOf(b.bought).from ?? 0))) {
+        const qty = Math.min(left, each.qty); if (qty <= TINY) break;
+        const { level, from, to } = rangeOf(each.bought), cost = each.price === null || each.price === undefined ? null : qty * each.price + (each.charges ?? 0) * qty / each.qty;
+        const lot = { id: each.id, day: level === 'day' ? from : null, level, from, to, asOf: day, qty, cost, ...(each.terms ? { terms: each.terms } : {}) };
+        item.lots.push(lot); item.qty += qty; item.cost += cost ?? 0; left -= qty; openings.push({ ...lot, account: row.account, key: row.key });
+        if (isExact(lot)) { item.flows.push({ day: from, amount: -cost }); item.first = Math.min(item.first, from); }
+      }
+      item.lots.sort((a, b) => (a.from ?? a.day ?? 0) - (b.from ?? b.day ?? 0)); item.flows.sort((a, b) => a.day - b.day);
+    } else if (row.kind === 'buy' || row.kind === 'sip') {
       const cost = amount + charges;
       item.lots.push({ id: row.id, day, qty: row.qty, cost }); item.qty += row.qty; item.cost += cost;
       item.flows.push({ day, amount: -cost }); own.cash -= cost;
     } else if (row.kind === 'sell') {
       const taken = relieve(item.lots, row.qty);
-      if (!taken) { item.broken = true; problems.push({ id: row.id, key: row.key, text: `${item.name} on ${String(day).replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3')}: sells ${units(row.qty)}, but only ${units(item.qty)} were held` }); continue; }
-      const net = amount - charges, cost = taken.parts.reduce((sum, part) => sum + part.cost, 0);
-      item.lots = taken.lots; item.qty -= row.qty; item.cost -= cost; item.realized += net - cost; own.realized += net - cost;
+      if (!taken) { item.broken = true; problems.push({ id: row.id, key: row.key, text: `${item.name} on ${sayDay(day)}: sells ${units(row.qty)}, but only ${units(item.qty)} were held` }); continue; }
+      const net = amount - charges, known = taken.parts.filter(part => part.cost !== null), cost = known.reduce((sum, part) => sum + part.cost, 0), whole = known.length === taken.parts.length;
+      // Units without a known cost bring money, but no gain that could be worked out.
+      const gain = (whole ? net : known.reduce((sum, part) => sum + net * part.qty / row.qty, 0)) - cost;
+      item.lots = taken.lots; item.qty -= row.qty; item.cost -= cost; item.realized += gain; own.realized += gain;
       item.flows.push({ day, amount: net }); own.cash += net;
-      sales.push({ id: row.id, account: row.account, key: row.key, asset: row.asset, name: item.name, day, qty: row.qty, price: row.price, net, cost, gain: net - cost, parts: taken.parts.map(part => ({ bought: part.day, qty: part.qty, cost: part.cost, net: net * part.qty / row.qty })) });
+      sales.push({ id: row.id, account: row.account, key: row.key, asset: row.asset, name: item.name, day, qty: row.qty, price: row.price, net, cost: whole ? cost : null, gain: whole ? gain : null, parts: taken.parts.map(part => ({ bought: part.day, ...(part.level && part.level !== 'day' ? { from: part.from, to: part.to } : {}), qty: part.qty, cost: part.cost, net: net * part.qty / row.qty })) });
     } else if (row.kind === 'dividend') {
       const net = amount - charges;
       item.dividends += net; own.dividends += net; item.flows.push({ day, amount: net }); own.cash += net; dividends.push({ account: row.account, key: row.key, name: item.name, day, amount: net });
@@ -61,8 +85,9 @@ export function replay(rows) {
     }
     if (item.qty < TINY) { item.qty = 0; item.cost = 0; item.lots = []; }
   }
-  return { holdings: [...book.values()], accounts: [...accounts.values()], sales, dividends, problems };
+  return { holdings: [...book.values()], accounts: [...accounts.values()], sales, dividends, problems, openings };
 }
+const sayDay = day => String(day).replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3');
 /** The same share in two accounts becomes one line. Lots stay apart, because tax counts each account by itself. */
 export function together(holdings) {
   const out = new Map();
@@ -89,7 +114,7 @@ export function sameMoney(flows, priceOn, now) {
  * `priceOf(key)` gives { on(day) } in rupees, adjusted for splits and bonuses the way price history is.
  */
 export function worth(rows, days, priceOf) {
-  const { holdings, accounts } = replay(rows), funded = new Set(accounts.filter(item => item.funded).map(item => item.name)), steps = new Map(holdings.map(item => [item.account + '\n' + item.key, item]));
+  const { holdings, accounts, openings } = replay(rows), funded = new Set(accounts.filter(item => item.funded).map(item => item.name)), steps = new Map(holdings.map(item => [item.account + '\n' + item.key, item]));
   const size = days.length, moves = new Map(), cash = new Float64Array(size), into = new Float64Array(size), out = new Float64Array(size), value = new Float64Array(size);
   const place = day => { let low = 0, high = size - 1; while (low < high) { const middle = (low + high) >> 1; if (days[middle] >= day) high = middle; else low = middle + 1; } return low; };
   for (const row of rows) {
@@ -102,6 +127,15 @@ export function worth(rows, days, priceOf) {
     if (!moves.has(row.key)) moves.set(row.key, []);
     moves.get(row.key).push([at, units, amount / row.qty / adjust(1, held.steps, row.day)]);
   }
+  // What a list says was held comes in on the day it was bought when that and the cost are known. Otherwise at that day's price, on the day of the list.
+  for (const item of openings) {
+    const exact = isExact(item), day = exact ? item.day : item.asOf, at = place(day), held = steps.get(item.account + '\n' + item.key), units = adjust(item.qty, held.steps, item.asOf);
+    const each = exact ? item.cost / units : priceOf(item.key).on(days[at]) ?? (item.cost ?? 0) / units, amount = units * each;
+    into[at] += amount;
+    if (!moves.has(item.key)) moves.set(item.key, []);
+    moves.get(item.key).push([at, units, each]);
+  }
+  for (const list of moves.values()) list.sort((a, b) => a[0] - b[0]);
   for (const [key, list] of moves) {
     const price = priceOf(key); let units = 0, next = 0, paid = null;
     for (let index = 0; index < size; index += 1) {

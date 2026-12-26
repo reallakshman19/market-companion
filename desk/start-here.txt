@@ -20,8 +20,13 @@ background, so some tables fill up over a few hours.
 
 BRING IN WHAT YOU OWN
 
-Portfolio > Import takes a Zerodha tradebook, and one PDF with all mutual
-funds from CAMS and KFintech. The page says how to get both.
+Portfolio > Add what I own takes a list with only two columns: what, and how
+much. Type it, paste it from Excel, or open an Excel or CSV file. Dates and
+prices can come later, and the page marks what it can't work out without them.
+Deposits, PPF, property and loans go in the same list.
+
+Portfolio > Import takes trades: a Zerodha tradebook, and one PDF with all
+mutual funds from CAMS and KFintech. The page says how to get both.
 
 Prices come from NSE's own feed, a few minutes late. Live prices and options
 need your own Upstox account: add its Analytics Token in Data > Settings.

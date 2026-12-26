@@ -1,17 +1,23 @@
 /** Your holdings: the trade book, today's worth, returns, tax, imports and the dividends you may have missed. */
+import { createHash } from 'node:crypto';
 import { calcXirr } from '../../shared/math/xirrSolver.js';
 import { formatDay } from '../../web/ui/format.js';
 import { KARATS } from '../../web/data/holdings.js';
 import { CURRENCIES } from '../../web/data/rates.js';
 import { falls } from './calc/line.mjs';
 import { csvRows, joinFills, readFile } from './calc/importFile.mjs';
-import { KINDS, moveWith, relieve, replay, sameMoney, together, worth, worthByYear } from './calc/ledger.mjs';
-import { lotsSold, lotTax, TAX_KINDS, TAX_RULES, taxYear, taxYearName, taxYears } from './calc/tax.mjs';
+import { addsMoney, cleanTerms, TERM_KINDS, worthOn } from '../../shared/book/terms.js';
+import { rangeOf, readWhen, sayWhen } from '../../shared/book/when.js';
+import { createOwnList } from './ownList.mjs';
+import { isExact, KINDS, moveWith, relieve, replay, sameMoney, together, worth, worthByYear } from './calc/ledger.mjs';
+import { lotsSold, lotTax, partTax, TAX_KINDS, TAX_RULES, taxYear, taxYearName, taxYears } from './calc/tax.mjs';
 import { taxedLikeShares } from './calc/fundKinds.mjs';
 import { dayNumber, dayText } from './clock.mjs';
 import { NIFTY, paperOf } from './symbols.mjs';
 
-export const MIXES = Object.freeze(['Stocks', 'Equity funds', 'Mixed funds', 'Debt', 'Overseas', 'Gold', 'Cash', 'Coins', 'Other']);
+export const MIXES = Object.freeze(['Stocks', 'Equity funds', 'Mixed funds', 'Debt', 'Overseas', 'Gold', 'Deposits', 'Retirement', 'Property', 'Cash', 'Coins', 'Other']);
+/** A typed worth older than this asks for a new one. */
+const TYPED_DAYS = 180;
 const CASH = 'CASH|INR', DOLLAR = 'FX|USD/INR', FIRST_KIND = new Set(['split', 'bonus']), MONEY = new Set(['charge', 'deposit', 'withdraw']);
 const DEBT_NAME = /liquid|gilt|g-?sec|bond|sdl|1d rate|overnight|money market/i, ABROAD_NAME = /nasdaq|s&p 500|hang seng|nyse|msci|japan|taiwan|china/i;
 const INDICES = ['Nifty 50', 'Nifty 500', 'Nifty Next 50', 'NIFTY MIDCAP 150', 'NIFTY SMLCAP 250', 'NIFTY BANK'];
@@ -55,7 +61,11 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
     else if (kind === 'SILVER') Object.assign(out, { symbol: 'Silver', name: 'Silver, by the gram', asset: 'gold', unit: 'g', feed: { keys: ['METAL|XAG'], times: 1 / 1000 }, mix: 'Gold' });
     else if (kind === 'CASH') Object.assign(out, { symbol: `Cash, ${code}`, name: CURRENCIES[code] ?? code, asset: 'cash', feed: code === 'INR' ? { keys: [], times: 1 } : { keys: [`FX|${code}/INR`], times: 1 }, mix: 'Cash', tax: 'none' });
     else if (kind === 'COIN') Object.assign(out, { asset: 'coin', feed: { keys: [key, DOLLAR], times: 1 }, mix: 'Coins', tax: 'coin', digits: 6 });
-    return { ...out, ...(own?.mix ? { mix: own.mix } : {}), ...(own?.tax ? { tax: own.tax } : {}), typed: own?.price > 0 ? { price: own.price, day: own.day } : null };
+    else if (kind === 'DUE') { const of = TERM_KINDS[code], own_ = key.split('|').slice(2).join('|'); Object.assign(out, { symbol: own_, name: `${own_}, ${of?.name.toLowerCase() ?? 'with interest'}`, asset: 'interest', unit: 'Rs', mix: of?.mix ?? 'Deposits', tax: 'none', digits: 0 }); }
+    else if (kind === 'LOAN') Object.assign(out, { symbol: code, name: code, asset: 'loan', mix: 'Loans', tax: 'none', digits: 0 });
+    // Something abroad: you type its price in its own currency, and today's rate does the rest.
+    else if (own?.currency && own.price > 0) out.feed = { keys: [`FX|${own.currency}/INR`], times: own.price };
+    return { ...out, ...(own?.mix ? { mix: own.mix } : {}), ...(own?.tax ? { tax: own.tax } : {}), typed: own?.price > 0 ? { price: own.price, day: own.day, ...(own.currency ? { currency: own.currency } : {}) } : null };
   }
   const aboutOf = (key, name) => { const kept = about.get(key); if (kept) return kept; const fresh = describe(key, name); if (symbols.get(key)) about.set(key, fresh); return fresh; };
   /** Finds the share or fund that a file or a form means. Null when nothing fits. */
@@ -75,7 +85,7 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
   // ---- the book ----
   /** In order: the day, then the place within it. A split counts before the trades of its day, a sale after the purchases. */
   function rows() {
-    if (held?.version !== version) held = { version, rows: store.all('SELECT * FROM trades ORDER BY day,seq,id').map(row => ({ ...row, key: keyNow(row) })) };
+    if (held?.version !== version) held = { version, rows: store.all('SELECT * FROM trades ORDER BY day,seq,id').map(row => ({ ...row, key: keyNow(row), terms: row.terms ? JSON.parse(row.terms) : null })) };
     return held.rows;
   }
   const rowsOf = account => (account ? rows().filter(row => row.account === account) : rows());
@@ -109,15 +119,17 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
     if (!(qty > 0 && qty < 1e12)) refuse(FIRST_KIND.has(kind) ? 'Enter how many new units each old one gives' : 'Enter the quantity');
     if (kind === 'split' && qty === 1) refuse('A split of 1 for 1 changes nothing');
     if (price !== null && !(price >= 0 && price < 1e12)) refuse('Enter the price');
-    if (!FIRST_KIND.has(kind) && (price === null || (price === 0 && !['buy', 'sell'].includes(kind)))) refuse(MONEY.has(kind) || kind === 'dividend' ? 'Enter the amount' : 'Enter the price');
+    if (!FIRST_KIND.has(kind) && kind !== 'hold' && (price === null || (price === 0 && !['buy', 'sell'].includes(kind)))) refuse(MONEY.has(kind) || kind === 'dividend' ? 'Enter the amount' : 'Enter the price');
     if (charges !== null && !(charges >= 0 && charges < 1e12)) refuse('Charges can\'t be below zero');
-    const typed = String(row.key ?? ''), key = MONEY.has(kind) ? CASH : typed.startsWith('OWN|') ? 'OWN|' + cleanText(typed.slice(4), 60) : find({ key: typed }) ?? refuse('Choose what you bought or sold');
+    const typed = String(row.key ?? ''), key = MONEY.has(kind) ? CASH : typed.startsWith('OWN|') ? 'OWN|' + cleanText(typed.slice(4), 60) : /^(?:DUE\|\w+|LOAN)\|./.test(typed) && (kind === 'hold' || kind === 'sell') ? cleanText(typed, 90) : find({ key: typed }) ?? refuse('Choose what you bought or sold');
     if (key === 'OWN|') refuse('Give it a name');
     if (key === CASH && !MONEY.has(kind)) refuse('For rupees use "Money in" and "Money out"');
+    const bought = kind === 'hold' ? readWhen(row.bought) : ''; if (bought === null) refuse('When it was bought can be a year, a month or a day'); if (rangeOf(bought).from > day) refuse('It can\'t have been bought after the day on which you held it');
+    const terms = kind === 'hold' && /^(?:DUE|LOAN)\|/.test(key) ? cleanTerms(row.terms) ?? refuse('Say what kind of deposit or loan it is') : null;
     const what = describe(key, cleanText(row.name, 80));
-    return { account, day, kind, asset: what.asset, key, name: what.symbol, qty, price, charges, note: cleanText(row.note, 280), seq: Number.isInteger(row.seq) ? row.seq : FIRST_KIND.has(kind) ? -1 : kind === 'sell' || kind === 'withdraw' ? 1 : 0 };
+    return { bought, terms, account, day, kind, asset: what.asset, key, name: what.symbol, qty, price, charges, note: cleanText(row.note, 280), seq: Number.isInteger(row.seq) ? row.seq : FIRST_KIND.has(kind) ? -1 : kind === 'hold' ? 2 : kind === 'sell' || kind === 'withdraw' ? 1 : 0 };
   }
-  const insert = (row, batch = null) => Number(store.run('INSERT INTO trades (account,day,kind,asset,key,name,qty,price,charges,note,batch,seq) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', row.account, row.day, row.kind, row.asset, row.key, row.name, row.qty, row.price, row.charges, row.note, batch, row.seq).lastInsertRowid);
+  const insert = (row, batch = null) => Number(store.run('INSERT INTO trades (account,day,kind,asset,key,name,qty,price,charges,note,batch,seq,bought,terms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', row.account, row.day, row.kind, row.asset, row.key, row.name, row.qty, row.price, row.charges, row.note, batch, row.seq, row.bought ?? '', row.terms ? JSON.stringify(row.terms) : null).lastInsertRowid);
   /** Makes a change, and takes it back when it leaves a sale without enough units that was fine before. */
   function change(work) {
     const before = new Set(book().problems.map(item => item.id)); let result;
@@ -127,13 +139,15 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
     return result;
   }
   const oneRow = id => store.get('SELECT * FROM trades WHERE id=?', Number(id)) ?? refuse('That row no longer exists');
+  /** A list says what was held at the end of its day, so a trade up to that day is part of it already. */
+  const inList = row => { const last = row.kind === 'hold' ? null : rows().filter(each => each.kind === 'hold' && each.account === row.account && each.key === row.key && each.day >= row.day).at(-1); return last ? { inList: last.day } : {}; };
   function save(row) {
     const clean = check(row);
     return change(() => {
-      if (!row.id) return { id: insert(clean) };
+      if (!row.id) return { ...inList(clean), id: insert(clean) };
       const old = oneRow(row.id), moved = old.day !== clean.day || old.kind !== clean.kind;
-      store.run('UPDATE trades SET account=?,day=?,kind=?,asset=?,key=?,name=?,qty=?,price=?,charges=?,note=?,seq=? WHERE id=?', clean.account, clean.day, clean.kind, clean.asset, clean.key, clean.name, clean.qty, clean.price, clean.charges, clean.note, moved ? clean.seq : old.seq, old.id);
-      return { id: old.id };
+      store.run('UPDATE trades SET account=?,day=?,kind=?,asset=?,key=?,name=?,qty=?,price=?,charges=?,note=?,seq=?,bought=?,terms=? WHERE id=?', clean.account, clean.day, clean.kind, clean.asset, clean.key, clean.name, clean.qty, clean.price, clean.charges, clean.note, moved ? clean.seq : old.seq, clean.bought, clean.terms ? JSON.stringify(clean.terms) : null, old.id);
+      return { ...inList(clean), id: old.id };
     });
   }
   const remove = ids => change(() => { let gone = 0; for (const id of ids) gone += store.run('DELETE FROM trades WHERE id=?', Number(id)).changes; return { gone }; });
@@ -145,14 +159,25 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
     if (what.feed) {
       const quotes = what.feed.keys.map(key => live.get(key) ?? lastClose(key));
       if (quotes.every(quote => quote?.ltp > 0)) {
+        if (what.typed?.currency) return { price: quotes[0].ltp * what.feed.times, prev: null, t: null, typedOn: what.typed.day };
         const of = name => quotes.reduce((all, quote) => all * quote[name], what.feed.times), t = Math.min(...quotes.map(quote => quote.t ?? 0));
         return { price: of('ltp'), prev: quotes.every(quote => quote.prev > 0) ? of('prev') : null, t: Number.isFinite(t) ? t : null };
       }
     }
-    return what.typed ? { price: what.typed.price, prev: null, t: null, typedOn: what.typed.day } : { price: null, prev: null, t: null };
+    return what.typed && !what.typed.currency ? { price: what.typed.price, prev: null, t: null, typedOn: what.typed.day } : { price: null, prev: null, t: null };
   }
   function lastClose(key) { const [before, last] = [null, null, ...store.days(key, 2)].slice(-2); return last ? { ltp: last.c, prev: before?.c ?? null, t: Date.parse(dayText(last.day) + 'T10:00:00Z') } : null; }
   const yearly = flows => { const result = flows.some(flow => flow.amount > 0) && flows.some(flow => flow.amount < 0) ? calcXirr(flows.map(flow => ({ date: dayText(flow.day), amount: flow.amount }))) : null; return result?.ok ? result.rate : null; };
+  /** Lots whose day or cost isn't known. Without both there is no yearly return. */
+  const isVague = item => item.lots.some(lot => !isExact(lot) || addsMoney(lot.terms));
+  const worthOfLots = (lots, day) => lots.reduce((all, lot) => all + (lot.terms ? worthOn(lot, day) : lot.qty), 0);
+  const isLoan = item => item.key.startsWith('LOAN|');
+  /** What isn't known about a holding, for the marks beside it. */
+  function gapsOf(item) {
+    const levels = item.lots.map(lot => lot.level ?? 'day'), worst = ['none', 'year', 'month'].find(level => levels.includes(level));
+    return { ...(item.lots.some(lot => lot.cost === null) ? { paid: true } : {}), ...(item.lots.some(lot => addsMoney(lot.terms)) ? { adds: true } : {}), ...(worst ? { day: worst } : {}) };
+  }
+  function sinceOf(item) { const lots = item.lots.filter(lot => lot.level && lot.level !== 'day'); if (!lots.length) return item.first ? dayText(item.first) : ''; const first = lots.sort((a, b) => (a.from ?? 0) - (b.from ?? 0))[0]; return first.from ? sayWhen(first.level === 'year' ? dayText(first.from).slice(0, 4) : dayText(first.from).slice(0, 7)) : ''; }
   const daysFrom = day => (Date.parse(clock.today()) - Date.parse(dayText(day))) / 86_400_000;
   /** Money put in and taken out. An account that has cash of its own counts only what crossed its edge. */
   function flowsOfBook(result, without = new Set()) {
@@ -162,38 +187,45 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
 
   function holdings(account) {
     const result = book(account), today = dayNumber(clock.today());
-    const list = together(result.holdings).filter(item => item.qty > 0 || item.broken).map(item => {
-      const what = aboutOf(item.key, item.name), now = priceNow(what), value = now.price === null || item.broken ? null : item.qty * now.price;
-      const xirr = value === null || daysFrom(item.first) < 90 ? null : remember(`xirr|${account ?? ''}|${item.key}|${now.price.toPrecision(4)}`, 6e5, () => yearly([...item.flows, { day: today, amount: value }]));
-      return { ...what, accounts: item.accounts, qty: item.qty, paid: item.cost, average: item.qty ? item.cost / item.qty : null, price: now.price, prev: now.prev, t: now.t, typedOn: now.typedOn ?? null, value, gain: value === null ? null : value - item.cost, realized: item.realized, dividends: item.dividends, first: item.first, lots: item.lots.length, noCharges: item.noCharges, broken: item.broken, xirr };
+    const list = together(result.holdings.filter(item => !isLoan(item))).filter(item => item.qty > 0 || item.broken).map(item => {
+      const what = aboutOf(item.key, item.name), now = what.asset === 'interest' ? { price: worthOfLots(item.lots, today) / item.qty, prev: null, t: null } : priceNow(what), gaps = gapsOf(item), vague = isVague(item), costKnown = !gaps.paid && !gaps.adds, value = now.price === null || item.broken ? null : item.qty * now.price;
+      const xirr = value === null || vague || daysFrom(item.first) < 90 ? null : remember(`xirr|${account ?? ''}|${item.key}|${now.price.toPrecision(4)}`, 6e5, () => yearly([...item.flows, { day: today, amount: value }]));
+      return { ...what, accounts: item.accounts, qty: item.qty, paid: costKnown ? item.cost : null, average: item.qty && costKnown ? item.cost / item.qty : null, price: now.price, prev: now.prev, t: now.t, typedOn: now.typedOn ?? null, value, gain: value === null || !costKnown ? null : value - item.cost, realized: item.realized, dividends: item.dividends, first: item.first, since: sinceOf(item), gaps, vague, ends: item.lots.map(lot => lot.terms?.end).filter(Boolean).sort()[0] ?? null, lots: item.lots.length, noCharges: item.noCharges, broken: item.broken, xirr };
     });
     const funded = result.accounts.filter(item => item.funded), cash = sum(funded, item => item.cash);
-    if (funded.length && Math.abs(cash) > 0.005) list.push({ ...describe(CASH), accounts: funded.map(item => item.name), qty: cash, paid: null, average: null, price: 1, prev: 1, t: null, typedOn: null, value: cash, gain: null, realized: 0, dividends: 0, first: null, lots: 0, noCharges: false, broken: false, xirr: null });
+    if (funded.length && Math.abs(cash) > 0.005) list.push({ ...describe(CASH), accounts: funded.map(item => item.name), qty: cash, paid: null, average: null, price: 1, prev: 1, t: null, typedOn: null, value: cash, gain: null, realized: 0, dividends: 0, first: null, since: '', gaps: {}, vague: false, ends: null, lots: 0, noCharges: false, broken: false, xirr: null });
     return list.sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
+  }
+  /** What you owe, by account: nothing here is part of the holdings, their mix or their returns. */
+  function loans(account) {
+    const today = dayNumber(clock.today());
+    return book(account).holdings.filter(item => isLoan(item) && item.qty > 0).map(item => ({ key: item.key, name: item.key.slice(5), account: item.account, owed: worthOfLots(item.lots, today), asOf: Math.max(...item.lots.map(lot => lot.asOf)), was: item.qty, rate: item.lots[0].terms?.rate ?? 0, monthly: sum(item.lots, lot => lot.terms?.monthly), end: item.lots.map(lot => lot.terms?.end).filter(Boolean).sort().at(-1) ?? null })).sort((a, b) => b.owed - a.owed);
   }
   const sum = (list, of) => list.reduce((total, item) => total + (of(item) ?? 0), 0);
   function overview(account) {
     const list = holdings(account), result = book(account), priced = list.filter(item => item.value !== null), value = sum(priced, item => item.value), today = dayNumber(clock.today()), targets = store.doc('plan', 'targets')?.shares ?? {};
-    const costed = priced.filter(item => item.paid !== null), unpriced = new Set(list.filter(item => item.value === null).map(item => item.key)), flows = flowsOfBook(result, unpriced);
+    const costed = priced.filter(item => item.paid !== null), unpriced = new Set(list.filter(item => item.value === null || item.vague).map(item => item.key)), owed = loans(account), owe = sum(owed, item => item.owed), dated = sum(priced.filter(item => !item.vague), item => item.value), flows = flowsOfBook(result, unpriced);
     // What has no price is left out on both sides, unless its money can't be told apart from an account's own cash.
     const all = !result.holdings.some(item => unpriced.has(item.key) && result.accounts.some(each => each.funded && each.name === item.account));
     const mix = [...new Set([...MIXES.filter(name => priced.some(item => item.mix === name) || targets[name] > 0), ...priced.map(item => item.mix), ...Object.keys(targets).filter(name => targets[name] > 0)])].map(name => { const own = sum(priced.filter(item => item.mix === name), item => item.value); return { name, value: own, share: value ? own / value * 100 : 0, target: targets[name] ?? null }; });
     return {
-      account: account ?? null, accounts: [...new Set(rows().map(row => row.account))].sort(), count: rows().length, holdings: list, mix,
+      account: account ?? null, accounts: [...new Set(rows().map(row => row.account))].sort(), count: rows().length, holdings: list, mix, loans: owed,
       totals: {
-        value, priced: priced.length, all: list.length, paid: sum(costed, item => item.paid), gain: sum(costed, item => item.gain), realized: sum(result.accounts, item => item.realized), dividends: sum(result.accounts, item => item.dividends), charges: sum(result.accounts, item => item.charges),
-        today: sum(priced, item => (item.prev > 0 ? item.qty * (item.price - item.prev) : 0)), xirr: all && flows.length && daysFrom(flows[0].day) >= 90 ? remember(`xirr|${account ?? ''}||${value.toPrecision(5)}`, 6e5, () => yearly([...flows, { day: today, amount: value }])) : null, first: flows[0]?.day ?? null,
+        value, owe, net: value - owe, undated: list.filter(item => item.vague).length, priced: priced.length, all: list.length, paid: sum(costed, item => item.paid), gain: sum(costed, item => item.gain), realized: sum(result.accounts, item => item.realized), dividends: sum(result.accounts, item => item.dividends), charges: sum(result.accounts, item => item.charges),
+        today: sum(priced, item => (item.prev > 0 ? item.qty * (item.price - item.prev) : 0)), xirr: all && flows.length && daysFrom(flows[0].day) >= 90 ? remember(`xirr|${account ?? ''}||${dated.toPrecision(5)}`, 6e5, () => yearly([...flows, { day: today, amount: dated }])) : null, first: flows[0]?.day ?? null,
       },
       problems: result.problems, todo: todo(account, list, mix, value), indices: INDICES.map(name => symbols.indexByName(name)).filter(Boolean).map(row => ({ key: row.key, name: row.symbol || row.name })).concat({ key: 'METAL|XAU', name: 'Gold' }),
     };
   }
   /** Things worth doing something about, the most pressing first. */
   function todo(account, list, mix, value) {
-    const out = [], today = dayNumber(clock.today()), missing = list.filter(item => item.value === null && !item.broken), broken = list.filter(item => item.broken), found = suggested(account).length;
+    const out = [], today = dayNumber(clock.today()), missing = list.filter(item => item.value === null && !item.broken), old = list.filter(item => item.typedOn && daysFrom(item.typedOn) > TYPED_DAYS), done = list.filter(item => item.ends && rangeOf(item.ends).to < today), broken = list.filter(item => item.broken), found = suggested(account).length;
     if (broken.length) out.push({ go: 'trades', bad: true, text: `${broken.map(item => item.symbol).slice(0, 3).join(', ')}: more sold than bought. A purchase, bonus or split is missing` });
     for (const item of book(account).accounts) if (item.funded && item.cash < -1) out.push({ go: 'trades', bad: true, text: `${item.name}: cash is below zero. A "Money in" row is missing` });
     if (found) out.push({ go: 'trades', text: `${found} ${found === 1 ? 'dividend, bonus or split' : 'dividends, bonuses or splits'} not in your trades yet` });
     if (missing.length) out.push({ go: 'holdings', text: `No price for ${missing.map(item => item.symbol).slice(0, 3).join(', ')}${missing.length > 3 ? ` and ${missing.length - 3} more` : ''}. Pick what it is, or type a price` });
+    if (old.length) out.push({ go: 'holdings', key: old[0].key, text: `${old.map(item => item.symbol).slice(0, 3).join(', ')}: the worth you typed is more than ${TYPED_DAYS / 30} months old. Type a new one` });
+    if (done.length) out.push({ go: 'holdings', key: done[0].key, text: `${done.map(item => item.symbol).slice(0, 3).join(', ')}: ${done.length === 1 ? 'has' : 'have'} ended. Add a sale for the money you got back` });
     for (const item of mix) if (item.target !== null && value && Math.abs(item.share - item.target) >= 5) out.push({ go: 'plan', text: `${item.name} ${Math.abs(item.share - item.target).toFixed(0)} points ${item.share > item.target ? 'over' : 'under'} target` });
     const taxed = tax(account), soon = taxed.open.filter(lot => lot.days !== null && lot.days > 0 && lot.days <= 60 && lot.gain > 0);
     if (soon.length) out.push({ go: 'tax', text: `${soon.length} ${soon.length === 1 ? 'purchase turns' : 'purchases turn'} long-term by ${formatDay(dayText(Math.max(...soon.map(lot => lot.turns))))}` });
@@ -217,29 +249,30 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
   }
   async function returns(account, indexKey = NIFTY) {
     return remember(`returns|${account ?? ''}|${indexKey}`, 5 * 60_000, async () => {
-      const mine = rowsOf(account); if (!mine.length) return { years: [], line: [], holdings: [], missing: [] };
+      const mine = rowsOf(account).filter(row => !isLoan(row)); if (!mine.length) return { years: [], line: [], holdings: [], missing: [] };
       const keys = [...new Set(mine.filter(row => !MONEY.has(row.kind)).map(row => row.key))], pasts = new Map(), missing = [];
       const get = async key => { try { pasts.set(key, await pastOf(key)); } catch (error) { log(`Past prices of ${key}: ${error.message}`); pasts.set(key, []); } if (!pasts.get(key).length && aboutOf(key).asset !== 'other') missing.push(aboutOf(key).symbol); };
       const index = history.days(indexKey).catch(() => []), nifty = indexKey === NIFTY ? index : history.days(NIFTY).catch(() => []);
       await Promise.all(keys.map(get));
-      const base = await nifty, other = await index, first = mine[0].day;
+      const base = await nifty, other = await index, starts = replay(mine).openings.filter(isExact).map(item => item.day), first = Math.min(mine[0].day, ...starts);
       let days = base.filter(row => row.day >= first).map(row => row.day);
       if (!days.length || days[0] > first) days = [...new Set([...[...pasts.values()].flat().filter(row => row.day >= first).map(row => row.day), ...days])].sort((a, b) => a - b);
-      const today = dayNumber(clock.today()); if (!days.length || (days.at(-1) < today && mine.at(-1).day > days.at(-1))) days.push(today);
-      const priceOf = key => { const typed = aboutOf(key).typed, list = pasts.get(key) ?? []; return reader(list.length || !typed ? list : [{ day: typed.day, c: typed.price }]); };
+      const today = dayNumber(clock.today()); if (!days.length || (days.at(-1) < today && mine.at(-1).day > days.at(-1))) days.push(today); const result_ = book(account);
+      const priceOf = key => { if (key.startsWith('DUE|')) { const lots = result_.holdings.filter(item => item.key === key).flatMap(item => item.lots), qty = sum(lots, lot => lot.qty); return { on: day => (qty ? worthOfLots(lots, day) / qty : 1) }; } const typed = aboutOf(key).typed, list = pasts.get(key) ?? []; return reader(list.length || !typed ? list : [{ day: typed.day, c: typed.price }]); };
       const line = worth(mine, days, priceOf), follow = reader(other), level = days.map(day => follow.on(day)), start = other.filter(row => row.day < days[0]).at(-1)?.c ?? level.find(value => value > 0) ?? null;
       const steps = level.map((value, at) => { const before = at ? level[at - 1] : start; return value > 0 && before > 0 ? value / before - 1 : NaN; });
       const indexIn = (from, to) => { const a = indexAt(other, from), b = indexAt(other, to); return a > 0 && b > 0 ? b / a - 1 : null; };
       const years = worthByYear(line).map(row => ({ ...row, index: indexIn(row.start > 0 ? row.from : days[0], row.to) }));
-      const yearAgo = line.slice(-248), worst = falls(yearAgo.map(row => ({ day: row.day, c: row.level })))[0] ?? null, result = book(account), flows = flowsOfBook(result), end = line.at(-1).value, now = other.at(-1)?.c ?? null;
-      const same = flows.length ? sameMoney(flows, day => indexAt(other, day), now) : null, list = holdings(account), biggest = list.find(item => item.asset !== 'cash' && item.value > 0), total = sum(list, item => item.value);
-      const accounts = account ? [] : result.accounts.map(item => { const own = rowsOf(item.name), its = worth(own, days, priceOf), money = flowsOfBook(book(item.name)); return { name: item.name, value: its.at(-1).value, first: own[0].day, xirr: daysFrom(own[0].day) >= 90 ? yearly([...money, { day: today, amount: its.at(-1).value }]) : null, years: Object.fromEntries(worthByYear(its).map(row => [row.year, row.value])) }; });
+      const yearAgo = line.slice(-248), worst = falls(yearAgo.map(row => ({ day: row.day, c: row.level })))[0] ?? null, result = result_, list = holdings(account), vague = new Set(list.filter(item => item.vague).map(item => item.key)), flows = flowsOfBook({ accounts: result.accounts, holdings: result.holdings.filter(item => !isLoan(item)) }, vague), end = line.at(-1).value - sum(list.filter(item => item.vague), item => item.value), now = other.at(-1)?.c ?? null;
+      const same = flows.length ? sameMoney(flows, day => indexAt(other, day), now) : null, biggest = list.find(item => item.asset !== 'cash' && item.value > 0), total = sum(list, item => item.value);
+      const accounts = account ? [] : result.accounts.filter(item => mine.some(row => row.account === item.name)).map(item => { const own = mine.filter(row => row.account === item.name), partly = result.holdings.some(each => each.account === item.name && isVague(each)), its = worth(own, days, priceOf), money = flowsOfBook(book(item.name)); return { name: item.name, value: its.at(-1).value, first: own[0].day, xirr: !partly && daysFrom(own[0].day) >= 90 ? yearly([...money, { day: today, amount: its.at(-1).value }]) : null, years: Object.fromEntries(worthByYear(its).map(row => [row.year, row.value])) }; });
       return {
         years, accounts, missing, first, index: indexKey, indexFirst: other[0]?.day ?? null,
-        whole: { value: end, xirr: daysFrom(first) >= 90 ? yearly([...flows, { day: today, amount: end }]) : null, same, sameXirr: same !== null && daysFrom(first) >= 90 ? yearly([...flows, { day: today, amount: same }]) : null },
+        undated: vague.size,
+        whole: { value: end, xirr: flows.length && daysFrom(first) >= 90 ? yearly([...flows, { day: today, amount: end }]) : null, same, sameXirr: same !== null && daysFrom(first) >= 90 ? yearly([...flows, { day: today, amount: same }]) : null },
         risk: { fall: worst, moves: moveWith(line.map(row => (row.value > 1 ? row.step : NaN)), steps), biggest: biggest && total ? { symbol: biggest.symbol, share: biggest.value / total * 100 } : null, span: yearAgo.length },
         line: thin(line.map((row, at) => ({ day: row.day, value: Math.round(row.value), level: row.level * 100, index: level[at] > 0 && start ? level[at] / start * 100 : null }))),
-        holdings: list.filter(item => item.feed?.keys.length).map(item => { const own = mine.filter(row => row.key === item.key), its = worth(own.filter(row => !MONEY.has(row.kind)), days, priceOf), flows_ = own.length ? together(result.holdings.filter(each => each.key === item.key))[0].flows : [], alike = sameMoney([...flows_].sort((a, b) => a.day - b.day), day => indexAt(other, day), now); return { key: item.key, symbol: item.symbol, value: item.value, gain: item.gain, realized: item.realized, dividends: item.dividends, first: item.first, xirr: item.xirr, indexXirr: alike === null || item.xirr === null ? null : yearly([...flows_, { day: today, amount: alike }]), years: Object.fromEntries(worthByYear(its).map(row => [row.year, row.value])) }; }),
+        holdings: list.filter(item => item.feed?.keys.length || item.asset === 'interest').map(item => { const own = mine.filter(row => row.key === item.key), its = worth(own.filter(row => !MONEY.has(row.kind)), days, priceOf), flows_ = own.length ? together(result.holdings.filter(each => each.key === item.key))[0].flows : [], alike = sameMoney([...flows_].sort((a, b) => a.day - b.day), day => indexAt(other, day), now); return { key: item.key, symbol: item.symbol, value: item.value, gain: item.gain, realized: item.realized, dividends: item.dividends, first: item.first, vague: item.vague, xirr: item.xirr, indexXirr: alike === null || item.xirr === null ? null : yearly([...flows_, { day: today, amount: alike }]), years: Object.fromEntries(worthByYear(its).map(row => [row.year, row.value])) }; }),
       };
     });
   }
@@ -251,21 +284,22 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
   const rulesNow = () => ({ ...TAX_RULES, ...Object.fromEntries(Object.entries(store.doc('plan', 'tax')?.rules ?? {}).filter(([name, value]) => Object.hasOwn(TAX_RULES, name) && Number.isFinite(value) && value >= 0)) });
   const taxKind = item => aboutOf(item.key, item.name).tax;
   function tax(account) {
-    const rules = rulesNow(), result = book(account), today = dayNumber(clock.today()), sold = lotsSold(result.sales, taxKind, rules);
+    const unknown = new Set(), rules = rulesNow(), result = book(account), today = dayNumber(clock.today()), sold = lotsSold(result.sales, taxKind, rules);
     const open = result.holdings.filter(item => item.qty > 0 && !item.broken).flatMap(item => {
       const what = aboutOf(item.key, item.name), { price } = priceNow(what); if (what.tax === 'none') return [];
-      return item.lots.map(lot => { const how = lotTax(what.tax, lot.day, today, rules), value = price === null ? null : lot.qty * price; return { key: item.key, symbol: what.symbol, account: item.account, lot: lot.id, bought: lot.day, qty: lot.qty, cost: lot.cost, value, gain: value === null ? null : value - lot.cost, kind: what.tax, long: how.long, rate: how.rate, turns: how.turns, days: how.long || !how.turns ? null : (Date.parse(dayText(how.turns)) - Date.parse(clock.today())) / 86_400_000 }; });
+      return item.lots.flatMap(lot => { const how = lot.cost === null ? null : partTax(what.tax, { bought: lot.day, from: lot.from, to: lot.to }, today, rules); if (!how) { unknown.add(item.key); return []; } const value = price === null ? null : lot.qty * price; return { key: item.key, symbol: what.symbol, account: item.account, lot: lot.id, bought: lot.day, about: lot.day ? null : sinceOf({ lots: [lot] }), qty: lot.qty, cost: lot.cost, value, gain: value === null ? null : value - lot.cost, kind: what.tax, long: how.long, rate: how.rate, turns: how.turns, days: how.long || !how.turns ? null : (Date.parse(dayText(how.turns)) - Date.parse(clock.today())) / 86_400_000 }; });
     });
     const years = taxYears(sold, rules), now = taxYear(today); if (!years.some(item => item.year === now)) years.push({ year: now, name: taxYearName(now), short: 0, long: 0, freeUsed: 0, freeLeft: rules.free, usedOld: 0, taxed: 0, tax: 0, sales: 0, left: years.at(-1)?.left ?? { short: 0, long: 0 } });
     const dividends = new Map(); for (const item of result.dividends) dividends.set(taxYear(item.day), (dividends.get(taxYear(item.day)) ?? 0) + item.amount);
-    return { rules, usual: TAX_RULES, kinds: TAX_KINDS, years: years.map(item => ({ ...item, dividends: dividends.get(item.year) ?? 0 })).reverse(), sold: sold.map(({ tax: how, ...lot }) => ({ ...lot, symbol: aboutOf(lot.key, lot.name).symbol, long: how.long, rate: how.rate, year: taxYear(lot.sold) })).reverse(), open, now };
+    return { rules, usual: TAX_RULES, kinds: TAX_KINDS, years: years.map(item => ({ ...item, dividends: dividends.get(item.year) ?? 0 })).reverse(), sold: sold.map(({ tax: how, ...lot }) => ({ ...lot, symbol: aboutOf(lot.key, lot.name).symbol, long: how.long, rate: how.rate, year: taxYear(lot.sold) })).reverse(), open, now, unknown: [...unknown].map(key => aboutOf(key).symbol), unsure: result.sales.filter(sale => taxKind(sale) !== 'none').flatMap(sale => sale.parts.filter(part => part.cost === null || !partTax(taxKind(sale), part, sale.day, rules)).map(() => ({ symbol: aboutOf(sale.key, sale.name).symbol, sold: sale.day, year: taxYear(sale.day) }))) };
   }
   /** What a sale would cost in tax if it were made today. Nothing is kept. */
   function trySale({ account, key, qty, price }) {
     const item = book(account || undefined).holdings.filter(each => each.key === key && (!account || each.account === account)).sort((a, b) => b.qty - a.qty)[0]; if (!item) refuse('You don\'t hold that');
     const units = Number(qty), each = Number(price) || priceNow(aboutOf(key)).price; if (!(units > 0)) refuse('Enter how much you would sell'); if (!(each > 0)) refuse('Enter a price');
     const taken = relieve(item.lots, units) ?? refuse(`You hold ${Number(item.qty.toFixed(4))} in ${item.account}`), today = dayNumber(clock.today()), rules = rulesNow(), net = units * each, cost = sum(taken.parts, part => part.cost);
-    const sale = { key, name: item.name, account: item.account, day: today, parts: taken.parts.map(part => ({ bought: part.day, qty: part.qty, cost: part.cost, net: net * part.qty / units })) };
+    if (taken.parts.some(part => part.cost === null || !partTax(aboutOf(key, item.name).tax, { bought: part.day, from: part.from, to: part.to }, today, rules))) return { account: item.account, qty: units, price: each, net, cost: null, gain: null, tax: null, later: null, laterTax: null, parts: [] };
+    const sale = { key, name: item.name, account: item.account, day: today, parts: taken.parts.map(part => ({ bought: part.day, from: part.from, to: part.to, qty: part.qty, cost: part.cost, net: net * part.qty / units })) };
     const before = lotsSold(book().sales, taxKind, rules), parts = lotsSold([sale], taxKind, rules), year = taxYear(today), taxIn = lots => taxYears(lots, rules).find(row => row.year === year)?.tax ?? 0;
     const waits = parts.filter(part => !part.tax.long && part.tax.turns && part.gain > 0), later = waits.length ? Math.max(...waits.map(part => part.tax.turns)) : null;
     return {
@@ -302,9 +336,11 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
   const dismiss = ids => { store.putDoc('plan', 'dismissed', { ids: [...dismissed(), ...ids.map(String)].slice(-2_000) }); version += 1; live.tell('trades', {}); return { ok: true }; };
 
   // ---- files ----
-  const same = row => [row.account, row.day, row.kind, row.key, Number((row.qty ?? 0).toFixed(6)), Number((row.price ?? 0).toFixed(4))].join('|');
+  const same = row => [row.account, row.day, row.kind, row.key, Number((row.qty ?? 0).toFixed(6)), Number((row.price ?? 0).toFixed(4)), row.bought ?? ''].join('|');
+  /** The columns you once chose for a broker's layout, by its headings. */
+  const layoutId = headers => 'l' + createHash('sha256').update(headers.join('\n').toLowerCase()).digest('hex').slice(0, 24);
   /** Holds the file while you look at it. Nothing is kept until you say so. */
-  function open(name, text, account) { upload = { id: String(clock.now()), name: cleanText(name, 120) || 'File', ...readFile(name, text) }; return preview({ id: upload.id, account }); }
+  function open(name, text, account) { upload = { id: String(clock.now()), name: cleanText(name, 120) || 'File', ...readFile(name, text) }; const kept = upload.what === 'csv' && store.doc('file-columns', layoutId(upload.headers)); if (kept) { upload.map = kept.map; upload.order = kept.order; upload.remembered = true; } return preview({ id: upload.id, account }); }
   function planned(options) {
     if (upload?.id !== String(options.id)) refuse('Choose the file again');
     const counts = new Map(); for (const row of rows()) counts.set(same(row), (counts.get(same(row)) ?? 0) + 1);
@@ -324,7 +360,7 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
     const { list, bad } = planned(options), fresh = list.filter(row => !row.held), after = replay([...rows(), ...fresh.map((row, at) => ({ ...row, id: 'new-' + at }))].sort((a, b) => a.day - b.day || a.seq - b.seq)), before = new Set(book().problems.map(item => item.id));
     return {
       id: upload.id, name: upload.name, what: upload.what, accounts: [...new Set(list.map(row => row.account))], rows: list.slice(0, 300), count: list.length, fresh: fresh.length, held: list.length - fresh.length, unknown: [...new Set(list.filter(row => row.unknown).map(row => row.said))], bad: bad.filter(row => !row.quiet).slice(0, 60), left: bad.filter(row => !row.quiet).length, short: after.problems.filter(item => !before.has(item.id)).map(item => item.text).slice(0, 20),
-      ...(upload.what === 'csv' ? { headers: upload.headers, map: { ...upload.map, ...options.map }, order: options.order ?? upload.order, sample: upload.table[0] } : {}), ...(upload.what === 'lists' ? { lists: { stocks: upload.lists.stocks?.length ?? 0, funds: upload.lists.funds?.length ?? 0, notes: Object.keys(upload.lists.notes ?? {}).length, others: [...(upload.lists.pairs ?? []), ...(upload.lists.coins ?? [])].length, cashPlan: Boolean(upload.lists.cashPlan) } } : {}), prices: upload.prices?.length ?? 0, ...(upload.what === 'statement' ? { statement: upload.about } : {}),
+      ...(upload.what === 'csv' ? { headers: upload.headers, map: { ...upload.map, ...options.map }, order: options.order ?? upload.order, sample: upload.table[0], remembered: Boolean(upload.remembered) } : {}), ...(upload.what === 'lists' ? { lists: { stocks: upload.lists.stocks?.length ?? 0, funds: upload.lists.funds?.length ?? 0, notes: Object.keys(upload.lists.notes ?? {}).length, others: [...(upload.lists.pairs ?? []), ...(upload.lists.coins ?? [])].length, cashPlan: Boolean(upload.lists.cashPlan) } } : {}), prices: upload.prices?.length ?? 0, ...(upload.what === 'statement' ? { statement: upload.about } : {}),
     };
   }
   const batchName = () => 'i' + clock.now().toString(36);
@@ -350,6 +386,7 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
       for (const mark of what.prices ?? []) { const key = find(mark.said) ?? 'OWN|' + mark.said.exchange + ':' + mark.said.symbol; put('holding', docId(key), { key, price: mark.price, day: mark.day }); }
       return made;
     });
+    if (what.what === 'csv' && (Object.keys(options.map ?? {}).length || options.order)) store.putDoc('file-columns', layoutId(what.headers), { map: { ...what.map, ...options.map }, order: options.order ?? what.order });
     upload = null; for (const [kind, id] of store.doc('import', result.batch).made) live.tell('doc', { kind, id });
     return result;
   }
@@ -360,7 +397,10 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
     return result;
   }
 
+  const own = createOwnList({ store, clock, symbols, fundBook, history, find, describe, check, keepBatch, rows, docId });
   return {
+    /** A list of what you own: looked at first, then kept. */
+    lookAtOwn: own.look, takeOwn: async (list, asOf, name) => { const result = await own.take(list, asOf, name); about.clear(); return result; },
     overview, returns, tax, trySale, save, remove, rename, open, preview, take, undo, takeSuggested, dismiss, changed, describe, find,
     suggested,
     trades: account => rowsOf(account).map(({ seq: _, ...row }) => ({ ...row, symbol: MONEY.has(row.kind) ? '' : aboutOf(row.key, row.name).symbol })).reverse(),
