@@ -13,8 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund
       - run: npm run lint
@@ -27,11 +27,12 @@ jobs:
         run: node -e "import('./db-jobs/publish.mjs').then(({ privateIn }) => { const found = privateIn('web/dist'); if (found.length) { console.error(found.join('\n')); process.exit(1); } })"
   pages:
     name: Pages in a browser
-    runs-on: ubuntu-latest
+    # The newest Linux that this Playwright has a browser for.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps --only-shell chromium

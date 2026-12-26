@@ -12,7 +12,7 @@ jobs:
     outputs:
       parts: ${{ steps.plan.outputs.parts }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - id: plan
         run: echo "parts=$(node -p 'JSON.stringify(require("./jobs/backfill.json").parts)')" >> "$GITHUB_OUTPUT"
   read:
@@ -24,8 +24,8 @@ jobs:
       matrix:
         part: ${{ fromJSON(needs.plan.outputs.parts) }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - run: node jobs/collect.mjs --from ${{ matrix.part.from }} --to ${{ matrix.part.to }} --out part-${{ matrix.part.from }}.json
       - uses: actions/upload-artifact@v4
@@ -38,9 +38,9 @@ jobs:
       group: archive
     steps:
       # Reading took a while, so this starts from the newest state.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with: { ref: main }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - uses: actions/download-artifact@v4
         with: { path: "${{ runner.temp }}/parts" }
