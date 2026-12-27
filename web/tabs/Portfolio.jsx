@@ -54,7 +54,7 @@ function Entry({ title, what = null, start = {}, onDone, onKeep, correcting = fa
       {!held && <label>Charges, Rs <input {...number} placeholder="if known" {...text('charges')} /></label>}
       <label>Broker <input placeholder="if you like" maxLength={40} {...text('account')} /></label>
     </div>{problem && <p role="alert" className="ms-warn">{problem}</p>}
-    <div className="ms-line"><button type="submit">{correcting ? 'Save correction' : 'Add'}</button><button type="button" onClick={onDone}>Cancel</button></div></form>;
+    <div className="ms-line"><button type="submit">{correcting ? 'Apply correction' : 'Add'}</button><button type="button" onClick={onDone}>Cancel</button></div></form>;
 }
 function TypePrice({ row, today, onDone }) {
   const [price, setPrice] = useState('');
