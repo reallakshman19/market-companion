@@ -1,3 +1,4 @@
+import { GrowthReview } from './Evidence.jsx';
 import { receiptStatus } from '../../../shared/book/review.js';
 import { Notice, Bridge } from './Review.jsx';
 import { deduction } from '../../../shared/book/evidence.js';
@@ -8,7 +9,7 @@ import { growthBridge } from '../../../shared/rank/basis.js';
 const fmt = v => Number.isFinite(v) ? v.toLocaleString('en-IN', { maximumFractionDigits: 4 }) : '—';
 export function Definitions({ input, set }) {
   const { second, gap } = growthBridge(input);
-  return <><Bridge input={input} set={set} /><details><summary>Compare filing definitions</summary>
+  return <><GrowthReview /><Bridge input={input} set={set} /><details><summary>Compare filing definitions</summary>
     <p>Use two positive annual profit pairs three years apart. Match currency, fiscal endpoints and scope including minority interests. Use one scale throughout each pair.</p>
     {['first', 'second'].map((prefix, i) => <div key={prefix} className="mb-tools">{(i ? 'Alternative' : 'Original')}
       {['Currency', 'Period', 'Scope'].map(k => <label key={k}>{k} <input aria-label={prefix + ' ' + k} value={input[prefix + k] ?? ''} onChange={set(prefix + k)} /></label>)}</div>)}

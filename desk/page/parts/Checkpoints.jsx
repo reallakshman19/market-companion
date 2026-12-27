@@ -1,3 +1,4 @@
+import { FieldReview } from './Evidence.jsx';
 import React from 'react';
 import { brokerTotals, quarterBridge, checkpoint } from '../../../shared/book/review.js';
 import { saveRows, plainColumns } from '../exportRows.js';
@@ -34,6 +35,7 @@ export function Quarters({ input, set }) {
 export function Checkpoints({ days, runs }) {
   const points = [7, 14].map(n => checkpoint(days, runs, n));
   return <details open><summary>Day 7 and day 14 checkpoints</summary>
+    <FieldReview days={days} />
     <p>Local activity only. Each window counts unique closes dated within that window. Confirm field observations separately in the private sheet.</p>
     {points.map(p => <p key={p.length}>Day {p.length} · {p.end} · {p.upcoming ? 'In progress' : 'Review due'} · {p.recorded} active days · {p.closes} in-window closes · {p.upcoming} future days
       {p.gaps.length > 0 && ' · no local activity on ' + p.gaps.join(', ')}</p>)}

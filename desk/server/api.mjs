@@ -237,6 +237,7 @@ export function createApi(app) {
     'POST /vault/signin': () => ({ address: app.googleKey.address() }),
     'POST /vault/sync': async ({ body }) => { const result = await app.vault.run({ whole: Boolean(body.whole) }); return { ...app.vault.status(), note: result.note }; },
     'GET /vault/receipts': () => app.vault.receipts(),
+    'POST /vault/review-edit': ({ body }) => app.vault.reviewEdit(body?.id),
     'POST /vault/restore-local': ({ body }) => app.vault.restoreLocal(body?.receipt),
     'POST /vault/back': ({ body }) => app.vault.putBack(body?.receipt),
     'DELETE /vault': async () => { await app.vault.stop(); return app.vault.status(); },

@@ -1,6 +1,6 @@
 const present = v => v != null && String(v).trim() !== '' && Number.isFinite(Number(v));
 // Work in decimal integers through multiplication and fee subtraction. Round once per line.
-function paise(value, quantity = 1, fee = 0) {
+export function paise(value, quantity = 1, fee = 0) {
   function parts(n) {
     const [number, exponent = '0'] = Number(n).toString().split('e');
     const decimals = number.split('.')[1]?.length ?? 0;

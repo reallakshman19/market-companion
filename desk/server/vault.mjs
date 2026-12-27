@@ -2,7 +2,7 @@
  * Market_Vault on this PC: signs in to Google, keeps the log of the book, and brings log and sheet together.
  * The key to Google stays in the private folder. It goes to Google and nowhere else.
  */
-import { localAliases } from './reconnect.mjs';
+import { localAliases, crossingEdits } from './reconnect.mjs';
 import { missingProjections } from './restore.mjs';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -75,6 +75,7 @@ export function createDeskLog(store) {
     // Desktop applies incoming receipts and their ledger projection in one SQLite transaction.
     receive(rows, project) {
       store.together(() => {
+        for (const edit of crossingEdits(this.unsent(), rows)) store.putDoc('crossingEdit', edit.incoming, edit);
         this.add(rows, true);
         if (project(rows)?.then) throw new Error('Desktop receipt projection must finish in the same transaction');
       });
@@ -248,7 +249,20 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
     signedIn: () => { live.tell('vault', {}); quietly({ whole: true }); },
     receipts() {
       const rows = all(), state = log.state();
-      return { ...reconcile(rows, state), archivedAliases: store.get("SELECT count(*) AS n FROM docs WHERE kind='localAlias'").n, missing: missingProjections(store, rows, state) };
+      const summary = reconcile(rows, state);
+      const byId = new Map(summary.items.map(i => [i.id, i.local]));
+      const active = lastWords(rows);
+      const crossings = store.docs('crossingEdit').map(e => ({
+        id: e.id, local: byId.get(e.local), incoming: byId.get(e.incoming), active: active.get(e.root)?.id,
+        reviewed: Boolean(e.reviewed),
+      }));
+      return { ...summary, crossings, archivedAliases: store.get("SELECT count(*) AS n FROM docs WHERE kind='localAlias'").n, missing: missingProjections(store, rows, state) };
+    },
+    reviewEdit(id) {
+      const edit = typeof id === 'string' && store.doc('crossingEdit', id);
+      if (!edit) refuse('Refresh the receipt list');
+      store.putDoc('crossingEdit', id, { ...edit, reviewed: true });
+      return { reviewed: true };
     },
     restoreLocal(receipt) {
       const rows = all(), state = log.state();

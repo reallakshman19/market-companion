@@ -28,7 +28,16 @@ export function Reconciliation() {
     finally { setBusy(false); reload('/vault/receipts'); }
   }
   if (!data) return <p>{error?.message ?? 'Reading receipts…'}</p>;
-  return <details><summary>Reconcile transactions · corrections {data.corrected} · {data.disputed} for review</summary>
+  return <details><summary>Reconcile transactions · corrections {data.corrected} · {data.disputed + data.crossings.filter(e => !e.reviewed).length} for review</summary>
+    {data.crossings.map(e => <div key={e.id} className={e.reviewed ? 'ms-note' : 'ms-warn'}>
+      <b>Concurrent corrections · {e.reviewed ? 'Reviewed' : 'Compare both versions'}</b>
+      <p>This PC · {wording(e.local)} · {e.local?.id}</p>
+      <p>Incoming · {wording(e.incoming)} · {e.incoming?.id}</p>
+      <p>Active receipt · {e.active ?? 'Unavailable'}. Review leaves both receipts in history. Use Trades to correct the active entry.</p>
+      {!e.reviewed && <button type="button" onClick={async () => {
+        try { await send('/vault/review-edit', { id: e.id }); reload('/vault/receipts'); } catch (err) { setNote(err.message); }
+      }}>Mark comparison reviewed</button>}
+    </div>)}
     {!!data.missing?.length && <section className="ms-warn">
       <h4>Restore preview · {data.missing.length} missing locally</h4>
       <p>No removal queued for these gaps. Check for an existing copy under another ID before restoring.</p>

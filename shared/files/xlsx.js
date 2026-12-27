@@ -12,14 +12,16 @@ async function inflate(bytes) {
   const out = new Uint8Array(size); let at = 0; for (const part of parts) { out.set(part, at); at += part.length; } return out;
 }
 /** Files in a ZIP, by name. Each is unpacked only when asked for. */
-function unzip(bytes) {
+export function unzip(bytes, raw = false) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), files = new Map(); let end = bytes.length - 22;
   while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end -= 1;
   if (end < 0) throw say('That Excel file is damaged');
   let at = view.getUint32(end + 16, true);
   for (let left = view.getUint16(end + 10, true); left > 0 && at + 46 <= bytes.length && view.getUint32(at, true) === 0x02014b50; left -= 1) {
     const how = view.getUint16(at + 10, true), size = view.getUint32(at + 20, true), long = view.getUint16(at + 28, true), start = view.getUint32(at + 42, true);
-    files.set(new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + long)).replace(/^\//, ''), async () => { const from = start + 30 + view.getUint16(start + 26, true) + view.getUint16(start + 28, true), body = bytes.subarray(from, from + size); return new TextDecoder().decode(how === 0 ? body : await inflate(body)); });
+    const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + long)).replace(/^\//, '');
+    if (raw && (files.has(name) || ![0, 8].includes(how))) throw say('Repeated name or unsupported ZIP compression');
+    files.set(name, async () => { const from = start + 30 + view.getUint16(start + 26, true) + view.getUint16(start + 28, true), body = bytes.subarray(from, from + size); const data = how === 0 ? body : await inflate(body); return raw ? data : new TextDecoder().decode(data); });
     at += 46 + long + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
   }
   return files;

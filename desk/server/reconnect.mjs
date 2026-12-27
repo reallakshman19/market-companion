@@ -22,3 +22,17 @@ export function localAliases(local, remote, disputed, lookup) {
     return sameInstrument(prior.get(root), row, lookup) ? [row] : [];
   });
 }
+
+// Two devices can independently revise the same receipt before either observes the other.
+// Keep the existing deterministic projection and retain both IDs for an explicit local review.
+export function crossingEdits(pending, incoming) {
+  const local = lastWords(pending.filter(r => r.replaces));
+  const remote = lastWords(incoming.filter(r => r.replaces));
+  const edits = [];
+  for (const [root, left] of local) {
+    const right = remote.get(root);
+    if (!right || left.id === right.id || sayingOf(left) === sayingOf(right)) continue;
+    edits.push({ root, local: left.id, incoming: right.id });
+  }
+  return edits;
+}
