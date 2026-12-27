@@ -20,34 +20,16 @@ export function follow(store, clock) {
       checked: run.at, by: 'The formula alone', side: 'buy' });
   }
   const decisions = [...store.docs('answerDecision'), ...picks];
-  const latest = dayNumber(clock.latestClose());
-  const series = new Map();
-  function read(key) {
-    if (!series.has(key)) series.set(key, new Map(store.all('SELECT day,c FROM candles_day WHERE key=? AND day<=? ORDER BY day', key, latest).map(bar => [bar.day, bar])));
-    return series.get(key);
-  }
-  const index = read('NSE_INDEX|Nifty 50');
+  const measure = outcomeReader(store, clock);
   const rows = decisions.map(row => {
-    const asset = read(row.key);
-    const start = dayNumber(clock.nextTradingDay(istDate(row.checked)));
-    const periods = SPANS.map(([, months]) => {
-      const target = dayText(addMonths(start, months));
-      const end = dayNumber(clock.isTradingDay(target) ? target : clock.nextTradingDay(target));
-      const missing = [];
-      for (const [label, table] of [['asset', asset], ['index', index]]) {
-        for (const date of [start, end]) if (date <= latest && !(table.get(date)?.c > 0)) missing.push(label + ' ' + dayText(date));
-      }
-      const status = missing.length ? 'missing' : end > latest ? 'pending' : 'measured';
-      const move = status === 'measured' ? sinceThen([asset.get(start), asset.get(end)], [index.get(start), index.get(end)], start, end) : null;
-      return { end, missing, status, move };
-    });
+    const { start, periods } = measure(row.key, row.checked, row.side);
     return { id: row.id, by: row.by, side: row.side, asked: row.asked, symbol: row.symbol, key: row.key,
-      run: row.run, start, periods, moves: periods.map(p => p.move) };
+      run: row.run, captured: row.checked, start, periods, moves: periods.map(p => p.move) };
   });
   const score = [...new Set(rows.map(row => row.by))].sort().map(by => {
     const own = rows.filter(row => row.by === by);
     const spans = SPANS.map((_, i) => {
-      const changes = own.filter(row => row.moves[i]).map(row => (row.moves[i].own - row.moves[i].index) * (row.side === 'sell' ? -1 : 1));
+      const changes = own.map(row => row.periods[i].excess).filter(Number.isFinite);
       const count = changes.length, pending = own.filter(row => row.periods[i].status === 'pending').length;
       return { count, pending, missing: own.length - count - pending, hits: changes.filter(v => v > 0).length,
         ahead: count ? changes.reduce((sum, v) => sum + v, 0) / count : null };
@@ -55,4 +37,35 @@ export function follow(store, clock) {
     return { by, count: own.length, spans };
   });
   return { rows: rows.reverse(), score, empty, spans: SPANS.map(([name]) => name) };
+}
+
+export function outcomeReader(store, clock) {
+  const latest = dayNumber(clock.latestClose());
+  // Only exact endpoint closes are needed, even for a long local history.
+  const quotes = new Map();
+  function point(key, day) {
+    if (day > latest) return null;
+    const id = key + '/' + day;
+    if (!quotes.has(id)) quotes.set(id, store.get('SELECT day,c FROM candles_day WHERE key=? AND day=?', key, day) ?? null);
+    return quotes.get(id);
+  }
+  const index = 'NSE_INDEX|Nifty 50';
+  return (key, captured, side) => {
+    const start = dayNumber(clock.nextTradingDay(istDate(captured)));
+    const periods = SPANS.map(([, months]) => {
+      const target = dayText(addMonths(start, months));
+      const end = dayNumber(clock.isTradingDay(target) ? target : clock.nextTradingDay(target));
+      const missing = [];
+      for (const [label, table] of [['asset', key], ['index', index]]) {
+        for (const date of [start, end]) if (date <= latest && !(point(table, date)?.c > 0)) missing.push(label + ' ' + dayText(date));
+      }
+      const status = missing.length ? 'missing' : end > latest ? 'pending' : 'measured';
+      const prices = [key, index].map(code => [start, end].map(date => point(code, date)));
+      const move = status === 'measured' ? sinceThen(prices[0], prices[1], start, end) : null;
+      return { months, end, missing, status, move,
+        closes: prices.map(pair => pair.map(bar => bar?.c ?? null)),
+        excess: move ? (move.own - move.index) * (side === 'sell' ? -1 : 1) : null };
+    });
+    return { start, periods };
+  };
 }

@@ -63,17 +63,21 @@ export function createGoogleKey({ folder, port, now = Date.now, fetchImpl = fetc
   return self;
 }
 
-export function createVault({ store, clock, symbols, key, portfolio, live, docId, ranking = () => null, answers = () => null, fetchImpl = fetch, log: say = () => {} }) {
-  const google = createGoogle({ token: key.token, fetchImpl });
+export function createDeskLog(store) {
   // ---- this PC's copy of the log ----
   const parse = row => ({ ...JSON.parse(row.json), sent: Boolean(row.sent) }), all = () => store.all('SELECT json,sent FROM book_log').map(parse);
-  const log = {
+  return {
     all, unsent: () => store.all('SELECT json,sent FROM book_log WHERE sent=0 ORDER BY made,id').map(parse).map(({ sent: _, ...row }) => row),
     add(rows, sent) { store.together(() => { for (const { sent: _, ...row } of rows) store.run('INSERT OR IGNORE INTO book_log (id,made,json,sent) VALUES (?,?,?,?)', row.id, row.made, JSON.stringify(row), sent ? 1 : 0); }); },
     sent(ids) { store.together(() => { for (const id of ids) store.run('UPDATE book_log SET sent=1 WHERE id=? AND sent=0', id); }); },
     resend: () => store.run('UPDATE book_log SET sent=0'),
     state: () => store.doc('vault', 'state') ?? {}, setState(patch) { const { savedAt: _, ...old } = store.doc('vault', 'state') ?? {}; store.putDoc('vault', 'state', { ...old, ...patch }); },
   };
+}
+
+export function createVault({ store, clock, symbols, key, portfolio, live, docId, ranking = () => null, answers = () => null, fetchImpl = fetch, log: say = () => {} }) {
+  const google = createGoogle({ token: key.token, fetchImpl });
+  const log = createDeskLog(store), { all } = log;
   const plainOf = row => { const trade = toTrade(row); return trade ? sayingOf(fromTrade(trade)) : null; }, aboutSaying = row => { const about = toAbout(row); return about ? sayingOf(fromAbout(about)) : null; };
   let taking = false;
   /** Whatever changed in the book since the last time becomes new rows of the log, however it was changed. */

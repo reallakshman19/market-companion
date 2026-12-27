@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Observation } from './Observation.jsx';
 import { call } from '../client.js';
 import { Box } from '../ui/Box.jsx';
 
@@ -19,7 +20,7 @@ export function Support({ row }) {
   </>;
 }
 
-export function RankingRuns({ data, onOpen }) {
+export function RankingRuns({ data, onOpen, today }) {
   const [result, setResult] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const versions = data.versions ?? [], previous = versions.find(v => v.run !== data.run);
   const [start, setStart] = useState(''), from = start || previous?.run;
@@ -48,6 +49,7 @@ export function RankingRuns({ data, onOpen }) {
   }
   const show = result?.current.run === data.run && result?.old.run === from;
   return <Box title="Ranking history">
+    <Observation today={today} />
     <p>{versions.length} saved versions · {time(data.at)} · Run {data.run}</p>
     <p className={stale.length ? 'ms-warn' : 'ms-note'}>{stale.length} of {data.rows.length} shares without the expected close · {silent.length} without matching headlines.</p>
     {!!silent.length && <details><summary>Preview coverage without unsupported company tone</summary>

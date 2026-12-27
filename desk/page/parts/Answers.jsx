@@ -40,6 +40,17 @@ function Followed({ data }) {
   const { now } = useMarketB(), spans = data.spans ?? [];
   return <Box title="Suggestions against NIFTY 50">
     <p>Next trading close after capture · price return only · first saved formula run each month. {data.empty?.length ?? 0} monthly runs with no buy.</p>
+    {!!data.rows?.length && <details><summary>Decision dates and benchmark prices</summary>
+      <p>Dates use YYYYMMDD. Asset and index prices must both exist for the same sessions. Positive excess favors the recorded direction.</p>
+      <div className="mb-short">{data.rows.map(row => <section key={row.id + row.run}>
+        <strong>{row.symbol} · {row.side} · {row.by}</strong>
+        <p>Captured {new Date(row.captured).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST · {row.run}</p>
+        {row.periods.map(p => <p key={p.months}>{p.months}m · {row.start} → {p.end} · {p.status}
+          {p.missing.length > 0 && ' · missing ' + p.missing.join(', ')}
+          {p.move && ' · asset ' + p.closes[0].join(' → ') + ' · NIFTY ' + p.closes[1].join(' → ') + ' · ' + p.excess.toFixed(2) + ' pp'}
+        </p>)}
+      </section>)}</div>
+    </details>}
     {data.empty?.map(item => <p key={item.run}>{item.day} · no eligible buys at {item.floor}</p>)}
     {data.score?.map(group => <details key={group.by}><summary>{group.by} · outcome counts</summary>
       {group.spans.map((part, i) => <p key={spans[i]}>{spans[i]} · {part.count} measured · {part.pending} pending · {part.missing} missing</p>)}

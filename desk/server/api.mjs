@@ -1,4 +1,5 @@
 /** What the page can ask for. Everything is under /api/mb/v1 and needs the sign-in cookie. */
+import { observations } from './observations.mjs';
 import { mineMatcher } from '../../web/data/news.js';
 import { pairView } from '../../web/data/rates.js';
 import { RANKS } from './fundBook.mjs';
@@ -235,6 +236,7 @@ export function createApi(app) {
     'POST /inbox/check': ({ body }) => app.vault.check(body.id, body.change ?? {}),
     'POST /inbox': ({ body }) => app.vault.decide({ add: (body.add ?? []).map(String), leave: (body.leave ?? []).map(String), costs: (body.costs ?? []).map(String), changes: body.changes ?? {} }),
     'GET /ranking': () => app.ranking.view(),
+    'GET /ranking/observations': ({ query }) => observations(store, clock, query.get('start') ?? clock.today()),
     'GET /ranking/snapshot': ({ query }) => app.ranking.snapshot(query.get('run') ?? ''),
     'GET /ranking/one': ({ query }) => app.ranking.one(query.get('key') ?? ''),
     'POST /ranking/run': async () => { await app.ranking.run('Manual'); return app.ranking.view(); },

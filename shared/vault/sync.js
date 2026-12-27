@@ -23,21 +23,17 @@ export function createSync({ log, google, onRows = () => {}, now = Date.now }) {
     const found = await google.find(); if (found) return turnTo(found);
     await google.prepare(id); throw new Error('The Google Sheet is in the trash of your Drive. Put it back there. If you delete it for good, the app makes a new one');
   }
-  /** New lines only, as long as the last line this device knows is still in its place. Otherwise the whole tab. */
-  async function readBook(id, whole) {
-    const { lines = 0, lastId = '', headings } = log.state();
-    if (!whole && lines > 1 && headings) {
-      const cells = await google.read(id, 'book', lines), rows = fromCells('book', cells, { headings, first: lines });
-      if (rows?.[0]?.id === lastId && rows[0].line === lines) return { rows: rows.slice(1), headings, lines: lines + cells.length - 1, whole: false };
-    }
+  /** Read headings and rows together. Moving columns can leave the last ID unchanged. */
+  async function readBook(id) {
     const cells = await google.read(id, 'book'), rows = cells.length ? fromCells('book', cells, { needs: ['id', 'made', 'act'] }) : null;
     if (!rows) throw new Error('The headings of the tab Book are gone. Bring them back with File > Version history in Google Sheets');
-    return { rows, headings: cells[0], lines: cells.length, whole: true };
+    checkHeadings('book', cells[0]);
+    return { rows, headings: cells[0], lines: cells.length };
   }
   async function once({ whole = false } = {}) {
     let id = await sheetId(); if (whole) id = await verify(id);
     if (prepared !== id) { await google.prepare(id); prepared = id; }
-    const seen = await readBook(id, whole), mine = new Map(log.all().map(row => [row.id, row])), fresh = [], altered = [], met = new Set();
+    const seen = await readBook(id), mine = new Map(log.all().map(row => [row.id, row])), fresh = [], altered = [], met = new Set();
     const conflicts = conflictingIds([...mine.values(), ...seen.rows]);
     const repeated = conflictingIds(seen.rows);
     // A single edited sheet line can still be repaired from the original receipt.
@@ -52,18 +48,17 @@ export function createSync({ log, google, onRows = () => {}, now = Date.now }) {
       if (!kept) { if (!fresh.some(item => item.id === row.id)) fresh.push(row); }
       else if (kept.made !== row.made || kept.replaces !== row.replaces || sayingOf(kept) !== sayingOf(row)) altered.push({ mine: kept, theirs: row });
     }
-    const prior = seen.whole ? [] : log.state().review ?? [];
-    const unresolved = [...new Map([...prior, ...review].map(row => [JSON.stringify(row), row])).values()];
+    const unresolved = [...new Map(review.map(row => [JSON.stringify(row), row])).values()];
     log.setState({ review: unresolved });
     for (const row of unresolved) held.add(row.id);
     log.sent([...met].filter(each => mine.has(each) && !held.has(each)));
     // What came in is taken into the book first, so that a trade both sides have is known before anything goes out.
     if (fresh.length) { log.add(fresh, true); await onRows(fresh); }
     // On a full look, a row that was there once and isn't any more was deleted by hand.
-    const gone = seen.whole ? [...mine.values()].filter(row => row.sent && !met.has(row.id) && !held.has(row.id)) : [];
-    const last = seen.rows.at(-1); log.setState({ headings: seen.headings, lines: seen.lines, ...(last ? { lastId: last.id } : {}), ...(seen.whole ? { altered: altered.map(item => item.mine.id), gone: gone.map(row => row.id), wholeAt: now() } : {}) });
+    const gone = [...mine.values()].filter(row => row.sent && !met.has(row.id) && !held.has(row.id));
+    log.setState({ headings: seen.headings, lines: seen.lines, lastId: seen.rows.at(-1)?.id ?? '',
+      altered: altered.map(item => item.mine.id), gone: gone.map(row => row.id), wholeAt: now() });
     const waiting = log.unsent().filter(row => !held.has(row.id));
-    if (waiting.length) checkHeadings('book', seen.headings);
     for (let at = 0; at < waiting.length; at += BATCH) { const part = waiting.slice(at, at + BATCH); await google.append(id, 'book', part, seen.headings); log.sent(part.map(row => row.id)); }
     log.setState({ at: now(), error: null });
     return { review: unresolved.length, came: fresh.length, went: waiting.length, altered: altered.length, gone: gone.length };
@@ -74,7 +69,7 @@ export function createSync({ log, google, onRows = () => {}, now = Date.now }) {
     /** Puts back what was changed or deleted in the sheet by hand, from the copy here. */
     async putBack() {
       const id = await sheetId(), cells = await google.read(id, 'book'), rows = fromCells('book', cells) ?? [], mine = new Map(log.all().map(row => [row.id, row])), { altered = [], gone = [] } = log.state(), at = new Map(rows.map(row => [row.id, row.line]));
-      const headings = cells[0]; let count = 0;
+      const headings = checkHeadings('book', cells[0]); let count = 0;
       for (const each of altered) if (mine.has(each) && at.has(each)) { await google.writeRow(id, 'book', at.get(each), mine.get(each), headings); count += 1; }
       const lost = gone.filter(each => mine.has(each) && !at.has(each)).map(each => mine.get(each)); if (lost.length) { await google.append(id, 'book', lost, headings); count += lost.length; }
       log.setState({ altered: [], gone: [], review: (log.state().review ?? []).filter(row => !altered.includes(row.id)) }); return count;
