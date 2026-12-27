@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { reload, send, useData } from '../client.js';
 import { useMarketB } from '../context.js';
-import { EVENING, LOOKUP, SETUP, TOP3, withoutSheet } from '../../../shared/vault/kit.js';
+import { EVENING, LOOKUP, setupFor, TOP3, withoutSheet } from '../../../shared/vault/kit.js';
 import { formatDay, formatNumber, formatSigned, NONE } from '../format.js';
 import { Box } from '../ui/Box.jsx';
 import { Loaded, Problem, Quiet } from '../ui/Parts.jsx';
@@ -14,8 +14,9 @@ function CopyText({ label, text }) {
   return <><button type="button" onClick={() => copy().catch(error => setState({ words: error.message }))}>{label}</button>{state?.done && <span role="status">Copied</span>}{state?.words && <textarea readOnly rows={8} aria-label={label} value={state.words} />}</>;
 }
 function Kit() {
+  const vault = useData('/vault', { on: 'vault' });
   return <Box title="Texts for your assistant"><ul className="mb-waits">
-    <li>Once, into the instructions of a project in Claude or ChatGPT: <CopyText label="Copy the instructions" text={SETUP} /></li>
+    <li>Once, into the instructions of a project in Claude or ChatGPT: <CopyText label="Copy the instructions" text={setupFor(vault.data?.sheet)} /></li>
     <li>The question for the top 3: <CopyText label="Copy the question" text={TOP3} /></li>
     <li>For a daily task that fills in missing company figures, three companies a day: <CopyText label="Copy the look-up task" text={LOOKUP} /></li>
     <li>For a scheduled task that reads your mails: <CopyText label="Copy the evening task" text={EVENING} /></li>

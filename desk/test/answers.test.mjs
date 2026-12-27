@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { checkAnswer, citedIn, figuresIn, readPasted, sinceThen } from '../../shared/rank/answers.js';
-import { EVENING, SETUP, TOP3, withoutSheet } from '../../shared/vault/kit.js';
+import { homeFolder } from '../server/config.mjs';
+import { EVENING, SETUP, setupFor, TOP3, withoutSheet } from '../../shared/vault/kit.js';
 import { CLIENT, madeUpGoogle, SECRET } from './madeUpGoogle.mjs';
 import { program } from './program.mjs';
 
@@ -23,6 +24,8 @@ test('a pasted answer, and the way a suggestion went', () => {
   const own = [[20260101, 100], [20260201, 110], [20260401, 130]].map(([day, c]) => ({ day, c })), index = [[20260101, 1000], [20260201, 1020], [20260402, 1050]].map(([day, c]) => ({ day, c })), near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9);
   const month = sinceThen(own, index, 20260103, 20260203); near(month.own, 10); near(month.index, 2); assert.equal(sinceThen(own, index, 20260103, 20260403), null, 'the span is not over'); assert.equal(sinceThen(own, index, 20251201, 20260201), null, 'no price then');
   const skill = fs.readFileSync(new URL('../../assistant-kit/market-vault/SKILL.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n'); assert.ok(skill.includes(SETUP), 'the skill and the text to copy say the same');
+  const sheet = 'https://docs.google.com/spreadsheets/d/made-up/edit', links = setupFor(sheet); assert.ok(links.startsWith(SETUP) && links.includes('exactly this one: ' + sheet)); assert.ok(!/null|undefined|docs\.google/.test(setupFor())); for (const file of ['README.md', 'news/latest.json', 'companies/INFY.md', 'mood/market.csv', 'official/latest.json']) assert.ok(setupFor().includes('/Market_DB/main/' + file), file);
+  assert.match(fs.readFileSync(new URL('../start-here.txt', import.meta.url), 'utf8'), /LOCALAPPDATA%\\Market_B\b/); assert.ok(homeFolder({ LOCALAPPDATA: 'C:' }, 'win32').endsWith('Market_B'), 'the guide names the folder that is used');
   for (const text of [SETUP, TOP3, EVENING]) assert.ok(text.length > 100 && !/[₹$]|\bRs\b/.test(text));
 });
 test('ten questions: each answer from the program\'s own list passes, each planted figure is caught, on every path', async t => {
