@@ -22,7 +22,7 @@ export function reconcile(rows, state) {
     return { id, local: describe(local), variants: sheet.get(id) ?? [], status,
       repair: gone.has(id) || (changed.has(id) && sheet.get(id)?.length === 1) };
   });
-  return { items, corrected: rows.filter(row => row.replaces).length,
+  return { items, exchange: state.exchange, pending: rows.filter(r => !r.sent).length, corrected: rows.filter(row => row.replaces).length,
     disputed: items.filter(item => item.variants.length || gone.has(item.id)).length,
     last: state.receipt ?? null, at: state.at ?? null, error: state.error ?? null };
 }

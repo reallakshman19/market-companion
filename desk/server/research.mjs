@@ -52,7 +52,15 @@ export function universe(store) {
         metric.quote = store.get('SELECT c FROM candles_day WHERE key=? AND day=?', row.id, dayNumber(metric.day))?.c;
       }
     }
-    return { ...row, close: bar?.c, day: bar && dayText(bar.day) };
+    const wanted = new Set([bar?.day, ...['pe', 'pb'].map(k => row.metrics[k]?.day).filter(validDay).map(dayNumber)]);
+    const closes = store.all('SELECT day,c FROM candles_day WHERE key=? AND day<=? ORDER BY day DESC LIMIT 60', row.id, dayNumber(latest.day))
+      .map(p => ({ day: dayText(p.day), close: p.c }));
+    for (const date of wanted) {
+      if (!date || closes.some(c => c.day === dayText(date))) continue;
+      const value = store.get('SELECT c FROM candles_day WHERE key=? AND day=?', row.id, date);
+      if (value) closes.push({ day: dayText(date), close: value.c });
+    }
+    return { ...row, closes, close: bar?.c, day: bar && dayText(bar.day) };
   });
 }
 
@@ -126,10 +134,10 @@ export function journal(store, clock, start, symbol) {
   const stop = today < end ? today : end;
   const days = observations(store, clock, start, stop).records;
   while (days.length < 14) days.push({ day: addDays(start, days.length), future: true });
-  const stories = store.all("SELECT day,title,site,url,companies FROM archive WHERE day BETWEEN ? AND ? AND instr(','||companies||',', ','||?||',')>0 ORDER BY day DESC,id",
+  const stories = store.all("SELECT id,day,title,site,url,companies FROM archive WHERE day BETWEEN ? AND ? AND instr(','||companies||',', ','||?||',')>0 ORDER BY day DESC,id",
     dayNumber(start), dayNumber(stop), symbol).filter(s => /^https?:\/\//i.test(s.url)).map(s => ({ ...s, day: dayText(s.day) }));
   const runs = store.docs('rankRun').filter(r => r.known >= start && r.known <= stop)
-    .sort((a, b) => b.sequence - a.sequence).map(r => ({ day: r.day, known: r.known, sequence: r.sequence,
+    .sort((a, b) => b.sequence - a.sequence).map(r => ({ run: r.run, day: r.day, known: r.known, sequence: r.sequence,
       ranked: r.ranked, total: r.total, top: r.buy.map(i => i.symbol).join(', ') }));
   return { start, end, days, stories, runs, sessions: new Set(runs.map(r => r.day)).size };
 }

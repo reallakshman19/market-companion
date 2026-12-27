@@ -1,3 +1,4 @@
+import { Grid, StoryCheck, BasisCheck, CashAudit, CompareRuns, Movers } from './Continuity.jsx';
 import React, { useState } from 'react';
 import { useData, useDocs, useDoc, saveDoc } from '../client.js';
 import { Loaded } from '../ui/Parts.jsx';
@@ -9,12 +10,6 @@ const num = x => Number.isFinite(x) ? x.toLocaleString('en-IN', { maximumFractio
 const labels = { sales3y: 'Sales CAGR', profit3y: 'Profit CAGR', roe: 'ROE', roa: 'ROA', roce: 'ROCE', cashToProfit: 'Cash / profit', liabilityRatio: 'Liabilities / assets', pe: 'P/E', pb: 'P/B' };
 const enc = encodeURIComponent;
 
-function Grid({ headings, rows }) {
-  if (!rows.length) return <p>No matching records in this period.</p>;
-  return <div className="study-scroll"><table><thead><tr>{headings.map(h => <th key={h}>{h}</th>)}</tr></thead>
-    <tbody>{rows.map((cells, i) => <tr key={i}>{cells.map((cell, j) => <td key={j}>{cell ?? '—'}</td>)}</tr>)}</tbody>
-  </table></div>;
-}
 function Panel({ title, children }) {
   const [open, set] = useState(false);
   return <details className="study" onToggle={e => { if (e.target === e.currentTarget) set(e.currentTarget.open); }}>
@@ -34,7 +29,7 @@ function Value({ row }) {
       {values.map(([, field, name]) => <label key={field}>{name} <input type="number" step="any" value={v[field] ?? ''} onChange={set(field)} /></label>)}
       <label>Statement date <input type="date" value={v.date ?? ''} onChange={set('date')} /></label>
       <label>Statement URL <input type="url" value={v.url ?? ''} onChange={set('url')} /></label>
-      <button type="button" onClick={() => saveDoc('settings', key, { eps: v.eps, book: v.book, date: v.date, url: v.url }).then(() => { say('Saved on this PC'); edit(null); }, e => say(e.message))}>Save basis</button>
+      <button type="button" onClick={() => saveDoc('settings', key, Object.fromEntries(Object.entries(v).filter(([k]) => !['id', 'savedAt'].includes(k)))).then(() => { say('Saved on this PC'); edit(null); }, e => say(e.message))}>Save basis</button>
     </div>
     <p role="status">{notice || (ready && saved.date ? 'Saved on this PC' : '')} {(!v.date || !/^https?:\/\//i.test(v.url)) && 'Check missing date or citation.'} {v.date > row.day && 'Statement date follows the close.'}</p>
     <Grid headings={['Multiple', 'Latest', 'Reported', 'Report date', 'Close then', 'At that close', 'Gap then', 'Comparison']} rows={values.map(([field, name]) => {
@@ -44,6 +39,7 @@ function Value({ row }) {
       return [labels[field], num(result), num(ref?.value), ref?.day, num(ref?.quote), num(sameDay), num(sameDay != null ? sameDay - ref.value : null),
         result == null ? 'Need positive inputs' : !ref ? 'No reference' : !comparable ? 'Check dates' : 'Verify earnings and book basis'];
     })} />
+    <BasisCheck row={row} input={v} set={set} />
   </section>;
 }
 
@@ -85,6 +81,7 @@ function Watch() {
       <label>Watch date <select value={day} onChange={e => setDay(e.target.value)}><option value="">Latest completed</option>{d.sessions.map(s => <option key={s}>{s}</option>)}</select></label>
       <label>Flag absolute move % <input type="number" min="0" step="any" value={threshold} onChange={e => setThreshold(e.target.value)} /></label></div>
     <p>{d.before} → {d.day} · {d.rows.length} tracked · {d.rows.filter(r => r.flagged).length} flagged · {d.rows.filter(r => r.move == null).length} gaps. Rank follows signed daily change. Flags use absolute change. Blank or zero turns flags off.</p>
+    <Movers list={list.id} day={day} />
     <Grid headings={['Symbol', 'Move rank', 'Close date', 'Close', 'Previous', 'Move %', 'Status']} rows={d.rows.map(r => [r.symbol, r.place, r.asOf, num(r.close), num(r.prior), num(r.move), r.flagged ? 'Review move' : r.status])} />
   </>}</Loaded>;
 }
@@ -100,7 +97,8 @@ function Diary() {
         [r.day, r.future ? '—' : r.session ? 'Session' : 'Closed', r.future ? 'Upcoming' : r.runs || r.attempts ? 'Recorded' : 'No run', r.attempts, r.failures, r.runs, r.close, r.facts, r.usable, r.companies])} />
       <h4>Ranking history by capture date</h4>
       <Grid headings={['Version', 'Captured', 'Close', 'Eligible', 'Universe', 'Top group']} rows={d.runs.map(r => [r.sequence, r.known, r.day, r.ranked, r.total, r.top])} />
-      {symbol && <Grid headings={['Date', 'Publisher', 'Headline']} rows={d.stories.map(s => [s.day, s.site, <a key="url" href={s.url} target="_blank" rel="noreferrer">{s.title}</a>])} />}
+      <CompareRuns runs={d.runs} />
+      {symbol && <StoryCheck stories={d.stories} />}
     </>}</Loaded></>;
 }
 export function DailyReview() {
@@ -119,5 +117,5 @@ function Risk({ account }) {
       </>}</Loaded>}</>;
 }
 export function RiskView({ account }) {
-  return <Panel title="Drawdown and funding"><Risk account={account} /></Panel>;
+  return <><Panel title="Drawdown and funding"><Risk account={account} /></Panel><Panel title="Cash and fee reconciliation"><CashAudit account={account} /></Panel></>;
 }

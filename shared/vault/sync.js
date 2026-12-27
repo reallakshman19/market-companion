@@ -31,6 +31,11 @@ export function createSync({ log, google, onRows = () => {}, now = Date.now }) {
     return { rows, headings: cells[0], lines: cells.length };
   }
   async function once({ whole = false } = {}) {
+    const previous = log.state().exchange;
+    const started = now(), interrupted = previous?.phase === 'Reading' || previous?.phase === 'Sending';
+    const retries = interrupted || previous?.phase === 'Failed' ? (previous.retries ?? 0) + 1 : 0;
+    const phase = (name, pending = 0) => log.setState({ exchange: { phase: name, started, retries, pending } });
+    phase('Reading');
     let id = await sheetId(); if (whole) id = await verify(id);
     if (prepared !== id) { await google.prepare(id); prepared = id; }
     const seen = await readBook(id), mine = new Map(log.all().map(row => [row.id, row])), fresh = [], altered = [], met = new Set();
@@ -54,21 +59,24 @@ export function createSync({ log, google, onRows = () => {}, now = Date.now }) {
     for (const row of unresolved) held.add(row.id);
     log.sent([...met].filter(each => mine.has(each) && !held.has(each)));
     // What came in is taken into the book first, so that a trade both sides have is known before anything goes out.
-    if (fresh.length) { log.add(fresh, true); await onRows(fresh); }
+    if (fresh.length) {
+      if (log.receive) await log.receive(fresh, onRows);
+      else { log.add(fresh, true); await onRows(fresh); }
+    }
     // On a full look, a row that was there once and isn't any more was deleted by hand.
     const gone = [...mine.values()].filter(row => row.sent && !met.has(row.id) && !held.has(row.id));
     // A Book read does not verify which Drive file is canonical. Keep the periodic identity check due.
     log.setState({ headings: seen.headings, lines: seen.lines, lastId: seen.rows.at(-1)?.id ?? '',
       altered: altered.map(item => item.mine.id), gone: gone.map(row => row.id), ...(whole ? { wholeAt: now() } : {}) });
     const waiting = log.unsent().filter(row => !held.has(row.id));
-    for (let at = 0; at < waiting.length; at += BATCH) { const part = waiting.slice(at, at + BATCH); await google.append(id, 'book', part, seen.headings); log.sent(part.map(row => row.id)); }
+    for (let at = 0; at < waiting.length; at += BATCH) { const part = waiting.slice(at, at + BATCH); phase('Sending', part.length); await google.append(id, 'book', part, seen.headings); log.sent(part.map(row => row.id)); }
     const at = now();
-    log.setState({ at, receipt: { at, came: fresh.length, went: waiting.length }, error: null });
+    log.setState({ at, exchange: { phase: 'Complete', started, retries, pending: 0 }, receipt: { at, came: fresh.length, went: waiting.length }, error: null });
     return { review: unresolved.length, came: fresh.length, went: waiting.length, altered: altered.length, gone: gone.length };
   }
   return {
     /** One at a time. A second call waits for the first and gets the same answer. */
-    run(options) { running ??= once(options).catch(error => { if (error.status !== 404 || !log.state().sheet) throw error; turnTo(null); return once(options); }).catch(error => { log.setState({ error: error.message }); throw error; }).finally(() => { running = null; }); return running; },
+    run(options) { running ??= once(options).catch(error => { if (error.status !== 404 || !log.state().sheet) throw error; turnTo(null); return once(options); }).catch(error => { log.setState({ error: error.message, exchange: { ...log.state().exchange, phase: 'Failed' } }); throw error; }).finally(() => { running = null; }); return running; },
     /** Puts back what was changed or deleted in the sheet by hand, from the copy here. */
     async putBack(receipt) {
       const id = await sheetId(), cells = await google.read(id, 'book'), rows = fromCells('book', cells) ?? [], mine = new Map(log.all().map(row => [row.id, row])), { altered = [], gone = [] } = log.state(), at = new Map(rows.map(row => [row.id, row.line]));

@@ -70,6 +70,13 @@ export function createDeskLog(store) {
   return {
     all, unsent: () => store.all('SELECT json,sent FROM book_log WHERE sent=0 ORDER BY made,id').map(parse).map(({ sent: _, ...row }) => row),
     add(rows, sent) { store.together(() => { for (const { sent: _, ...row } of rows) store.run('INSERT OR IGNORE INTO book_log (id,made,json,sent) VALUES (?,?,?,?)', row.id, row.made, JSON.stringify(row), sent ? 1 : 0); }); },
+    // Desktop applies incoming receipts and their ledger projection in one SQLite transaction.
+    receive(rows, project) {
+      store.together(() => {
+        this.add(rows, true);
+        if (project(rows)?.then) throw new Error('Desktop receipt projection must finish in the same transaction');
+      });
+    },
     sent(ids) { store.together(() => { for (const id of ids) store.run('UPDATE book_log SET sent=1 WHERE id=? AND sent=0', id); }); },
     resend: () => store.run('UPDATE book_log SET sent=0'),
     state: () => store.doc('vault', 'state') ?? {}, setState(patch) { const { savedAt: _, ...old } = store.doc('vault', 'state') ?? {}; store.putDoc('vault', 'state', { ...old, ...patch }); },

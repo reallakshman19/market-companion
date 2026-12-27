@@ -1,3 +1,5 @@
+import { statement, changedRanks, movementHistory } from './continuity.mjs';
+import { validDay as validResearchDate } from '../../shared/rank/facts.js';
 import { universe, watch, risk, journal } from './research.mjs';
 /** What the page can ask for. Everything is under /api/mb/v1 and needs the sign-in cookie. */
 import { marketDay, positions } from './companion.mjs';
@@ -238,6 +240,16 @@ export function createApi(app) {
     'GET /inbox': () => app.vault.look(),
     'POST /inbox/check': ({ body }) => app.vault.check(body.id, body.change ?? {}),
     'POST /inbox': ({ body }) => app.vault.decide({ add: (body.add ?? []).map(String), leave: (body.leave ?? []).map(String), costs: (body.costs ?? []).map(String), changes: body.changes ?? {} }),
+    'GET /research/changes': ({ query }) => changedRanks(store, idOf(query.get('before')), idOf(query.get('after'))),
+    'GET /research/movements': ({ query }) => {
+      const days = Number(query.get('days')), date = query.get('day');
+      if (!Number.isInteger(days) || days < 2 || days > 60 || (date && (!validResearchDate(date) || date < '1900-01-01'))) fail('Check date and choose 2–60 sessions');
+      return movementHistory(store, clock, idOf(query.get('list')), date, days);
+    },
+    'GET /research/statement': ({ query }) => {
+      const { result, trades } = portfolio.auditLots(accountOf(query));
+      return statement(trades, result);
+    },
     'GET /research/peers': () => universe(store),
     'GET /research/watch': ({ query }) => watch(store, clock, idOf(query.get('list')), query.get('day'), Number(query.get('threshold'))),
     'GET /research/journal': ({ query }) => journal(store, clock, query.get('start'), String(query.get('symbol') || '').slice(0, 60)),
