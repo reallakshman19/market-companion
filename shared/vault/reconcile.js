@@ -19,7 +19,7 @@ export function reconcile(rows, state) {
     const local = ids.get(id);
     const status = gone.has(id) ? 'Deleted on sheet' : changed.has(id) ? 'Changed on sheet' :
       sheet.has(id) ? 'Disputed or invalid' : !local?.sent ? 'Pending' : latest.has(id) ? 'Synced' : 'Replaced';
-    return { id, local: describe(local), variants: sheet.get(id) ?? [], status,
+    return { id, active: latest.has(id), local: describe(local), variants: sheet.get(id) ?? [], status,
       repair: gone.has(id) || (changed.has(id) && sheet.get(id)?.length === 1) };
   });
   return { items, exchange: state.exchange, pending: rows.filter(r => !r.sent).length, corrected: rows.filter(row => row.replaces).length,

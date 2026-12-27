@@ -1,3 +1,4 @@
+import { traceSources } from './sourceTrace.js';
 import { parseCatalogueCsv } from '../catalog/instrumentMaster.js';
 import { unzip } from '../files/xlsx.js';
 import { validDay } from '../rank/facts.js';
@@ -58,8 +59,15 @@ export async function openPackage(bytes) {
     tables[key] = rows.map(r => Object.fromEntries(headers.map((h, i) => [h.trim(), r[i].trim()])));
   }
   for (const n of ['status.md', 'gaps.md', 'reconciliation.csv']) if (files.has(n)) await read(n);
+  const trace = await traceSources(tables, files, read, verified, issues);
+  const review = reconcilePackage(tables, issues);
+  const flagged = new Set(trace.filter(t => t.errors.length).map(t => t.group));
+  const dividendFiles = ['dividends.csv', 'excerpts/DIV-VOUCHERS-REDACTED.csv', 'excerpts/BANK-CREDITS-REDACTED.csv'];
+  for (const r of review.records) {
+    if (flagged.has(r.key) || (r.kind === 'Dividend' && dividendFiles.some(f => !verified.has(f)))) r.status = 'Review';
+  }
   const synthetic = [...text.values()].some(t => /SYNTHETIC_MOCK|\bsynthetic\b/i.test(t));
-  return { ...reconcilePackage(tables, issues), verified: verified.size,
+  return { ...review, trace, dividends: tables.dividends, verified: verified.size,
     classification: synthetic ? 'SYNTHETIC_MOCK' : 'UNVERIFIED SOURCE' };
 }
 

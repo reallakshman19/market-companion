@@ -1,3 +1,4 @@
+import { Table } from './Evidence.jsx';
 import React, { useState } from 'react';
 import { reload, send, useData } from '../client.js';
 
@@ -6,6 +7,22 @@ function wording(row) {
     row.quantity !== '' && row.quantity != null ? 'Qty ' + row.quantity : '',
     row.price !== '' && row.price != null ? 'Price ' + row.price : '',
     row.charges !== '' && row.charges != null ? 'Fees ' + row.charges : ''].filter(Boolean).join(' · ') : 'No record';
+}
+
+function History({ items }) {
+  const [query, set] = useState('');
+  const roots = new Set(items.flatMap(i => i.local?.replaces ? [i.local.replaces] : []));
+  const history = items.filter(i => i.local && roots.has(i.local.replaces || i.id))
+    .map(({ local: r, status, active }) => [r.replaces || r.id, r.name, r.made, r.id, r.action, r.quantity, r.price,
+      r.account, status, active ? 'Active' : 'Earlier'])
+    .sort((a, b) => a[0].localeCompare(b[0]) || a[2].localeCompare(b[2]) || a[3].localeCompare(b[3]));
+  if (!history.length) return null;
+  return <details><summary>Correction history · {roots.size} chains · {history.length} receipts</summary>
+    <p>Active marks the latest local instruction, including removals. Review the sync state separately.</p>
+    <label>Find correction <input value={query} onChange={e => set(e.target.value)} /></label>
+    <Table columns={['Original','Symbol','Time','Receipt','Action','Quantity','Price','Account','Sync','Version']}
+      rows={history.filter(row => row.join(' ').toLowerCase().includes(query.trim().toLowerCase()))} name="correction history" />
+  </details>;
 }
 
 export function Reconciliation() {
@@ -29,6 +46,7 @@ export function Reconciliation() {
   }
   if (!data) return <p>{error?.message ?? 'Reading receipts…'}</p>;
   return <details><summary>Reconcile transactions · corrections {data.corrected} · {data.disputed + data.crossings.filter(e => !e.reviewed).length} for review</summary>
+    <History items={data.items} />
     {data.crossings.map(e => <div key={e.id} className={e.reviewed ? 'ms-note' : 'ms-warn'}>
       <b>Concurrent corrections · {e.reviewed ? 'Reviewed' : 'Compare both versions'}</b>
       <p>This PC · {wording(e.local)} · {e.local?.id}</p>
