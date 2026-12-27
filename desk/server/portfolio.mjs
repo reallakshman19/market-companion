@@ -337,7 +337,7 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
 
   // ---- files ----
   const same = row => [row.account, row.day, row.kind, row.key, Number((row.qty ?? 0).toFixed(6)), Number((row.price ?? 0).toFixed(4)), row.bought ?? ''].join('|');
-  const lookOf = row => (['buy', 'sip', 'sell'].includes(row.kind) ? [row.account || 'Main', row.day, row.key, row.kind === 'sell' ? 'sell' : 'buy', Number((row.qty ?? 0).toPrecision(9)), Number((row.price ?? 0).toPrecision(5))].join('|') : null);
+  const tradeShape = row => (['buy', 'sip', 'sell'].includes(row.kind) ? [row.day, row.key, row.kind === 'sell' ? 'sell' : 'buy', Number((row.qty ?? 0).toPrecision(9)), Number((row.price ?? 0).toPrecision(5))].join('|') : null);
   /** The columns you once chose for a broker's layout, by its headings. */
   const layoutId = headers => 'l' + createHash('sha256').update(headers.join('\n').toLowerCase()).digest('hex').slice(0, 24);
   /** Holds the file while you look at it. Nothing is kept until you say so. */
@@ -355,7 +355,18 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
     });
     const list = ['csv', 'note'].includes(upload.what) && options.join !== false ? joinFills(good) : good;
     for (const row of list) { const id = same(row), left = counts.get(id) ?? 0; row.held = left > 0; if (left) counts.set(id, left - 1); }
-    // The same trade can come by mail, as a file and by hand, with another account name or without its costs.
+    // Compare across accounts for a warning only. Only a matching account may consume a receipt.
+    const elsewhere = new Map();
+    const lookOf = row => tradeShape(row) && JSON.stringify([row.account, tradeShape(row)]);
+    for (const row of pool) {
+      const shape = tradeShape(row);
+      if (!shape) continue;
+      if (!elsewhere.has(shape)) elsewhere.set(shape, new Set());
+      elsewhere.get(shape).add(row.account);
+    }
+    for (const row of list) {
+      row.similarAccounts = [...(elsewhere.get(tradeShape(row)) ?? [])].filter(name => name !== row.account);
+    }
     const used = new Map(); for (const row of list) if (row.held) used.set(same(row), (used.get(same(row)) ?? 0) + 1);
     for (const row of pool) { const id = same(row), taken = used.get(id) ?? 0; if (taken) used.set(id, taken - 1); else if (lookOf(row)) looks.set(lookOf(row), [...(looks.get(lookOf(row)) ?? []), row.account]); }
     if (!options.again) for (const row of list) { const twin = !row.held && looks.get(lookOf(row))?.shift(); if (twin) { row.held = true; row.twin = twin; } }
@@ -364,7 +375,7 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
   function preview(options) {
     const { list, bad, contracts: found } = planned(options), others = found.length ? contracts.look(found) : null; if (others) bad.push(...others.bad); const fresh = list.filter(row => !row.held), after = replay([...rows(), ...fresh.map((row, at) => ({ ...row, id: 'new-' + at }))].sort((a, b) => a.day - b.day || a.seq - b.seq)), before = new Set(book().problems.map(item => item.id));
     return {
-      id: upload.id, name: upload.name, what: upload.what, accounts: [...new Set(list.map(row => row.account))], rows: list.slice(0, 300), count: list.length, fresh: fresh.length, held: list.length - fresh.length, twins: [...new Set(list.filter(row => row.twin).map(row => row.twin))], unknown: [...new Set(list.filter(row => row.unknown).map(row => row.said))], bad: bad.filter(row => !row.quiet).slice(0, 60), left: bad.filter(row => !row.quiet).length, short: after.problems.filter(item => !before.has(item.id)).map(item => item.text).slice(0, 20),
+      id: upload.id, name: upload.name, what: upload.what, accounts: [...new Set(list.map(row => row.account))], rows: list.slice(0, 300), count: list.length, fresh: fresh.length, held: list.length - fresh.length, similarAccounts: [...new Set(fresh.flatMap(row => row.similarAccounts))], twins: [...new Set(list.filter(row => row.twin).map(row => row.twin))], unknown: [...new Set(list.filter(row => row.unknown).map(row => row.said))], bad: bad.filter(row => !row.quiet).slice(0, 60), left: bad.filter(row => !row.quiet).length, short: after.problems.filter(item => !before.has(item.id)).map(item => item.text).slice(0, 20),
       ...(others ? { contracts: { fresh: others.fresh.length, held: others.held } } : {}), ...(upload.what === 'csv' ? { headers: upload.headers, map: { ...upload.map, ...options.map }, order: options.order ?? upload.order, sample: upload.table[0], remembered: Boolean(upload.remembered) } : {}), ...(upload.what === 'lists' ? { lists: { stocks: upload.lists.stocks?.length ?? 0, funds: upload.lists.funds?.length ?? 0, notes: Object.keys(upload.lists.notes ?? {}).length, others: [...(upload.lists.pairs ?? []), ...(upload.lists.coins ?? [])].length, cashPlan: Boolean(upload.lists.cashPlan) } } : {}), prices: upload.prices?.length ?? 0, ...(upload.what === 'statement' ? { statement: upload.about } : upload.what === 'note' ? { contract: upload.about } : {}),
     };
   }

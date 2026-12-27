@@ -15,7 +15,7 @@ export function figuresIn(text) {
 /** A figure may be rounded, and written without its sign: "down 34%" for −34. */
 const fits = ({ value, digits, signed }, known) => Math.abs(Math.abs(known) - Math.abs(value)) <= 10 ** -digits / 2 + 1e-9 && (!signed || !known || Math.sign(known) === Math.sign(value));
 function hasRecord(figure, records, points) {
-  if (figure.about.length) return records.some(record => figure.about.every(name => record.about.includes(name)) && (!figure.percent || record.percent) && fits(figure, record.value));
+  if (figure.about.length) return records.some(record => (record.strict ? figure.about.every(name => record.about.includes(name)) : figure.about.some(name => record.about.includes(name))) && (!figure.percent || record.percent) && fits(figure, record.value));
   return records.some(record => (!figure.percent || record.percent) && fits(figure, record.value)) || (!figure.percent && points.some(value => fits(figure, value)));
 }
 /** Row numbers an answer names: facts, inbox, book and headlines. */
@@ -57,7 +57,7 @@ export function checkAnswer(row, x) {
   if (supported && claims.some(claim => /\d\s*(?:times|x)\b/i.test(claim)) && !supported.some(f => f.unit === 'times')) problems.push('unit differs from the cited record');
   const records = supported ? supported.flatMap(f => {
     const value = Number(f.value);
-    return Number.isFinite(value) && f.value !== '' ? [{ value, percent: f.unit === '%', about: Object.keys(ABOUT).filter(key => ABOUT[key].test(f.field)) }] : [];
+    return Number.isFinite(value) && f.value !== '' ? [{ value, strict: true, percent: f.unit === '%', about: Object.keys(ABOUT).filter(key => ABOUT[key].test(f.field)) }] : [];
   }) : x.texts.flatMap(figuresIn), own = [...x.points, points, stored, web, x.sell, x.place].filter(value => value !== null && value !== undefined), figures = claims.flatMap(figuresIn);
   for (const figure of figures) if (!hasRecord(figure, records, supported ? [] : own)) problems.push(`${figure.text}${figure.percent ? '%' : ''} has no record`);
   return { state: problems.length ? 'bad' : 'good', figures: figuresIn(row.for).length + figuresIn(row.against).length, problems };
