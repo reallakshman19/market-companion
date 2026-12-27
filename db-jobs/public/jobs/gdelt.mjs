@@ -9,15 +9,18 @@ export const QUARTER = 15 * 60_000;
 const digits = at => new Date(at).toISOString().replace(/[-:T]/g, '').slice(0, 14);
 export const fileAt = at => `${AT}${digits(at)}.gkg.csv.zip`;
 
-/** The one file inside a ZIP, as text. */
-export function unzipOne(bytes, most = 200 * 1024 * 1024) {
+/** Where the one file inside a ZIP lies: { method, size, body }, still packed. */
+export function packedOne(bytes) {
   const end = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
   if (end < 0) throw new Error('This is not a ZIP file');
   const entry = bytes.readUInt32LE(end + 16);
   if (bytes.readUInt32LE(entry) !== 0x02014b50) throw new Error('The ZIP file is damaged');
   const method = bytes.readUInt16LE(entry + 10), packed = bytes.readUInt32LE(entry + 20), size = bytes.readUInt32LE(entry + 24), head = bytes.readUInt32LE(entry + 42);
-  if (size > most) throw new Error('The file in the ZIP is too large');
-  const start = head + 30 + bytes.readUInt16LE(head + 26) + bytes.readUInt16LE(head + 28), body = bytes.subarray(start, start + packed);
+  const start = head + 30 + bytes.readUInt16LE(head + 26) + bytes.readUInt16LE(head + 28); return { method, size, body: bytes.subarray(start, start + packed) };
+}
+/** The one file inside a ZIP, as text. */
+export function unzipOne(bytes, most = 200 * 1024 * 1024) {
+  const { method, size, body } = packedOne(bytes); if (size > most) throw new Error('The file in the ZIP is too large');
   const text = method === 0 ? body : method === 8 ? zlib.inflateRawSync(body, { maxOutputLength: most }) : null;
   if (!text || text.length !== size) throw new Error('The ZIP file is damaged');
   return text.toString('utf8');
