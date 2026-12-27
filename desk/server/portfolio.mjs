@@ -1,4 +1,6 @@
 /** Your holdings: the trade book, today's worth, returns, tax, imports and the dividends you may have missed. */
+import { settlement } from '../../shared/book/evidence.js';
+import { rememberRemoval, dropHolding } from './restore.mjs';
 import { importTotals } from './checks.mjs';
 import { createHash } from 'node:crypto';
 import { calcXirr } from '../../shared/math/xirrSolver.js';
@@ -151,7 +153,8 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
       return { ...inList(clean), id: old.id };
     });
   }
-  const remove = ids => change(() => { let gone = 0; for (const id of ids) gone += store.run('DELETE FROM trades WHERE id=?', Number(id)).changes; return { gone }; });
+  const remove = ids => change(() => { rememberRemoval(store, ids.map(id => store.get('SELECT uid FROM trades WHERE id=?', Number(id))?.uid));
+    let gone = 0; for (const id of ids) gone += store.run('DELETE FROM trades WHERE id=?', Number(id)).changes; return { gone }; });
   /** For a name no source knew: from now on it means this share or fund. */
   const rename = (from, to) => { const key = find({ key: to }) ?? refuse('Choose a share or a fund'), what = describe(key); return change(() => ({ rows: store.run('UPDATE trades SET key=?,asset=?,name=? WHERE key=?', key, what.asset, what.symbol, from).changes })); };
 
@@ -352,7 +355,7 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
     else raw = upload.rows.map((row, at) => ({ row: at + 1, ...row, ...(['statement', 'note'].includes(upload.what) ? { account: cleanText(options.account, 40) || 'Main' } : {}) }));
     const contracts = raw.flatMap(row => row.contract ?? []), bad = raw.filter(row => row.why && !row.contract), good = raw.filter(row => !row.why).flatMap(row => {
       const key = row.said ? find(row.said) : CASH, words = cleanText(row.said?.symbol || row.said?.isin || row.said?.code, 60), unknown = !key;
-      try { const clean = check({ ...row, key: key ?? 'OWN|' + ((row.said?.exchange ? row.said.exchange + ':' : '') + words), name: words }); return [{ row: row.row, unknown, said: words, ...clean }]; } catch (error) { bad.push({ row: row.row, why: error.message.toLowerCase() }); return []; }
+      try { const clean = check({ ...row, key: key ?? 'OWN|' + ((row.said?.exchange ? row.said.exchange + ':' : '') + words), name: words }); return [{ row: row.row, unknown, said: words, reported: row.reported, ...clean }]; } catch (error) { bad.push({ row: row.row, why: error.message.toLowerCase() }); return []; }
     });
     const list = ['csv', 'note'].includes(upload.what) && options.join !== false ? joinFills(good) : good;
     for (const row of list) { const id = same(row), left = counts.get(id) ?? 0; row.held = left > 0; if (left) counts.set(id, left - 1); }
@@ -371,12 +374,13 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
     const used = new Map(); for (const row of list) if (row.held) used.set(same(row), (used.get(same(row)) ?? 0) + 1);
     for (const row of pool) { const id = same(row), taken = used.get(id) ?? 0; if (taken) used.set(id, taken - 1); else if (lookOf(row)) looks.set(lookOf(row), [...(looks.get(lookOf(row)) ?? []), row.account]); }
     if (!options.again) for (const row of list) { const twin = !row.held && looks.get(lookOf(row))?.shift(); if (twin) { row.held = true; row.twin = twin; } }
-    return { list, bad, contracts };
+    const checks = upload.what === 'csv' && Number.isInteger(({ ...upload.map, ...options.map }).reported) ? settlement(good) : [];
+    return { list, bad, contracts, checks };
   }
   function preview(options) {
-    const { list, bad, contracts: found } = planned(options), others = found.length ? contracts.look(found) : null; if (others) bad.push(...others.bad); const fresh = list.filter(row => !row.held), after = replay([...rows(), ...fresh.map((row, at) => ({ ...row, id: 'new-' + at }))].sort((a, b) => a.day - b.day || a.seq - b.seq)), before = new Set(book().problems.map(item => item.id));
+    const { list, bad, checks, contracts: found } = planned(options), others = found.length ? contracts.look(found) : null; if (others) bad.push(...others.bad); const fresh = list.filter(row => !row.held), after = replay([...rows(), ...fresh.map((row, at) => ({ ...row, id: 'new-' + at }))].sort((a, b) => a.day - b.day || a.seq - b.seq)), before = new Set(book().problems.map(item => item.id));
     return {
-      totals: importTotals(list), id: upload.id, name: upload.name, what: upload.what, accounts: [...new Set(list.map(row => row.account))], rows: list.slice(0, 300), count: list.length, fresh: fresh.length, held: list.length - fresh.length, similarAccounts: [...new Set(fresh.flatMap(row => row.similarAccounts))], twins: [...new Set(list.filter(row => row.twin).map(row => row.twin))], unknown: [...new Set(list.filter(row => row.unknown).map(row => row.said))], bad: bad.filter(row => !row.quiet).slice(0, 60), left: bad.filter(row => !row.quiet).length, short: after.problems.filter(item => !before.has(item.id)).map(item => item.text).slice(0, 20),
+      checks, totals: importTotals(list), id: upload.id, name: upload.name, what: upload.what, accounts: [...new Set(list.map(row => row.account))], rows: list.slice(0, 300), count: list.length, fresh: fresh.length, held: list.length - fresh.length, similarAccounts: [...new Set(fresh.flatMap(row => row.similarAccounts))], twins: [...new Set(list.filter(row => row.twin).map(row => row.twin))], unknown: [...new Set(list.filter(row => row.unknown).map(row => row.said))], bad: bad.filter(row => !row.quiet).slice(0, 60), left: bad.filter(row => !row.quiet).length, short: after.problems.filter(item => !before.has(item.id)).map(item => item.text).slice(0, 20),
       ...(others ? { contracts: { fresh: others.fresh.length, held: others.held } } : {}), ...(upload.what === 'csv' ? { headers: upload.headers, map: { ...upload.map, ...options.map }, order: options.order ?? upload.order, sample: upload.table[0], remembered: Boolean(upload.remembered) } : {}), ...(upload.what === 'lists' ? { lists: { stocks: upload.lists.stocks?.length ?? 0, funds: upload.lists.funds?.length ?? 0, notes: Object.keys(upload.lists.notes ?? {}).length, others: [...(upload.lists.pairs ?? []), ...(upload.lists.coins ?? [])].length, cashPlan: Boolean(upload.lists.cashPlan) } } : {}), prices: upload.prices?.length ?? 0, ...(upload.what === 'statement' ? { statement: upload.about } : upload.what === 'note' ? { contract: upload.about } : {}),
     };
   }
@@ -411,7 +415,8 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
   }
   function undo(batch) {
     const found = store.doc('import', batch) ?? refuse('That import no longer exists');
-    const result = change(() => { const gone = store.run('DELETE FROM trades WHERE batch=?', batch).changes + (contracts?.dropBatch(batch) ?? 0); for (const [kind, id] of found.made ?? []) store.dropDoc(kind, id); store.dropDoc('import', batch); return { gone }; });
+    const result = change(() => { rememberRemoval(store, store.all('SELECT uid FROM trades WHERE batch=?', batch).map(t => t.uid));
+      const gone = store.run('DELETE FROM trades WHERE batch=?', batch).changes + (contracts?.dropBatch(batch) ?? 0); for (const [kind, id] of found.made ?? []) { if (kind === 'holding') dropHolding(store, id); else store.dropDoc(kind, id); } store.dropDoc('import', batch); return { gone }; });
     for (const [kind, id] of [...(found.made ?? []), ['import', batch]]) live.tell('doc', { kind, id });
     return result;
   }

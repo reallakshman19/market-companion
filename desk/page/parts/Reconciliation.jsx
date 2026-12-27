@@ -19,9 +19,23 @@ export function Reconciliation() {
     } catch (err) { setNote(err.message); }
     finally { setBusy(false); reload('/vault/receipts'); reload('/vault'); }
   }
+  async function restore(item) {
+    setBusy(true);
+    try {
+      const result = await send('/vault/restore-local', { receipt: item.id });
+      setNote(result.restored + ' restored on this PC.');
+    } catch (err) { setNote(err.message); }
+    finally { setBusy(false); reload('/vault/receipts'); }
+  }
   if (!data) return <p>{error?.message ?? 'Reading receipts…'}</p>;
-  return <details><summary>Reconcile transactions · {data.corrected} corrections · {data.disputed} for review</summary>
-    <p>{data.pending} local receipts pending · last Book stage {data.exchange?.phase ?? 'Unknown'} · {data.exchange?.retries ?? 0} retries</p>
+  return <details><summary>Reconcile transactions · corrections {data.corrected} · {data.disputed} for review</summary>
+    {!!data.missing?.length && <section className="ms-warn">
+      <h4>Restore preview · {data.missing.length} missing locally</h4>
+      <p>No removal queued for these gaps. Check for an existing copy under another ID before restoring.</p>
+      {data.missing.map(r => <p key={r.id}>{[r.account, r.date, r.kind, r.name, r.qty, r.price, r.id].filter(Boolean).join(' · ')}{' '}
+        <button type="button" disabled={busy} onClick={() => restore(r)}>Restore on this PC</button></p>)}
+    </section>}
+    <p>{data.pending} local receipts pending · last Book stage {data.exchange?.phase ?? 'Unknown'} · retries {data.exchange?.retries ?? 0}</p>
     {data.error && <p className="ms-warn">{data.error}. Sync again to check existing IDs before sending.</p>}
     {data.last && <p>Last Book exchange · {data.last.came} received · {data.last.went} sent · {data.last.recovered ?? 0} pending already on Google · {new Date(data.last.at).toLocaleString()}</p>}
     <label>Find a receipt <input type="search" value={filter} onChange={e => setFilter(e.target.value)} placeholder="ID, account, symbol or status" /></label>

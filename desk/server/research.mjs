@@ -1,3 +1,4 @@
+import { sessionSummary } from './continuity.mjs';
 import { addDays, dayNumber, dayText, hasPriceSession, latestPriceSession } from './clock.mjs';
 import { calcXirr } from '../../shared/math/xirrSolver.js';
 import { snapshotOf } from './decisions.mjs';
@@ -139,5 +140,5 @@ export function journal(store, clock, start, symbol) {
   const runs = store.docs('rankRun').filter(r => r.known >= start && r.known <= stop)
     .sort((a, b) => b.sequence - a.sequence).map(r => ({ run: r.run, day: r.day, known: r.known, sequence: r.sequence,
       ranked: r.ranked, total: r.total, top: r.buy.map(i => i.symbol).join(', ') }));
-  return { start, end, days, stories, runs, sessions: new Set(runs.map(r => r.day)).size };
+  return { start, end, days, stories, runs, ...sessionSummary(store, runs), sessions: new Set(runs.map(r => r.day)).size };
 }

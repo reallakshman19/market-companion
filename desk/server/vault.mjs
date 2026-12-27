@@ -2,6 +2,7 @@
  * Market_Vault on this PC: signs in to Google, keeps the log of the book, and brings log and sheet together.
  * The key to Google stays in the private folder. It goes to Google and nowhere else.
  */
+import { missingProjections } from './restore.mjs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -103,14 +104,20 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
       }
       const holdings = new Set();
       for (const { id: _, savedAt: __, ...about } of store.docs('holding')) { if (!about.key) continue; const root = aboutRoot(about.key), before = last.get(root), saying = fromAbout(about); holdings.add(root); if (!before || aboutSaying(before) !== sayingOf(saying)) row(saying, before, root); }
-      for (const [root, before] of last) { if (root.startsWith('about ') ? before.act === 'about' && !holdings.has(root) : toTrade(before) && !seen.has(root)) row({ act: 'remove', name: before.name, code: before.code }, before, root); }
+      for (const intent of store.docs('pendingRemoval')) {
+        const root = intent.id, before = last.get(root);
+        if (before?.id === intent.receipt && !holdings.has(root) && !seen.has(root)) {
+          row({ act: 'remove', name: before.name, code: before.code }, before, root);
+        }
+        store.dropDoc('pendingRemoval', root);
+      }
       log.add(fresh, false);
     });
     return fresh.length;
   }
   /** Rows from the sheet change the book here. */
-  function take(rows) {
-    const every = all(), last = lastWords(every), twice = doubles(every), roots = new Set([...rows.map(row => row.replaces || row.id), ...twice]); let left = 0; taking = true;
+  function take(rows, restoring = false) {
+    const every = all(), last = lastWords(every), twice = doubles(every), roots = new Set([...rows.map(row => row.replaces || row.id), ...(restoring ? [] : twice)]); let left = 0; taking = true;
     // Trades that only this PC knows so far. When the sheet has the same one, after an old backup came back for example, they are one trade.
     const own = new Map(); for (const row of log.unsent()) if (!row.replaces && toTrade(row)) { const words = sayingOf({ ...fromTrade(toTrade(row)), proof: '', note: '' }); own.set(words, [...(own.get(words) ?? []), row.id]); }
     try {
@@ -121,7 +128,7 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
           if (row.act === 'remove' || twice.has(root)) { store.run('DELETE FROM trades WHERE uid=?', root); continue; }
           const trade = toTrade(row, root); if (!trade) { if (row.act !== 'leave') left += 1; continue; }
           let old = store.get('SELECT id,note FROM trades WHERE uid=?', root);
-          if (!old) { const twin = own.get(sayingOf({ ...fromTrade(trade), proof: '', note: '' }))?.shift(); if (twin && store.run('UPDATE trades SET uid=? WHERE uid=?', root, twin).changes) { store.run('DELETE FROM book_log WHERE id=? AND sent=0', twin); old = store.get('SELECT id,note FROM trades WHERE uid=?', root); } }
+          if (!old && !restoring) { const twin = own.get(sayingOf({ ...fromTrade(trade), proof: '', note: '' }))?.shift(); if (twin && store.run('UPDATE trades SET uid=? WHERE uid=?', root, twin).changes) { store.run('DELETE FROM book_log WHERE id=? AND sent=0', twin); old = store.get('SELECT id,note FROM trades WHERE uid=?', root); } }
           const note = old && withoutNumbers(old.note) === trade.note ? old.note : trade.note, values = [trade.account, trade.day, trade.kind, trade.asset, trade.key, trade.name, trade.qty, trade.price, trade.charges, note, trade.seq, trade.bought, trade.terms ? JSON.stringify(trade.terms) : null, trade.proof];
           if (old) store.run('UPDATE trades SET account=?,day=?,kind=?,asset=?,key=?,name=?,qty=?,price=?,charges=?,note=?,seq=?,bought=?,terms=?,proof=? WHERE id=?', ...values, old.id);
           else store.run('INSERT INTO trades (account,day,kind,asset,key,name,qty,price,charges,note,seq,bought,terms,proof,uid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ...values, root);
@@ -222,7 +229,18 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
     },
     waiting: () => waiting().length,
     signedIn: () => { live.tell('vault', {}); quietly({ whole: true }); },
-    receipts: () => reconcile(all(), log.state()),
+    receipts() {
+      const rows = all(), state = log.state();
+      return { ...reconcile(rows, state), missing: missingProjections(store, rows, state) };
+    },
+    restoreLocal(receipt) {
+      const rows = all(), state = log.state();
+      const item = missingProjections(store, rows, state).find(r => r.id === receipt);
+      if (!item) refuse('Receipt changed or already restored. Refresh the preview.');
+      const source = rows.find(r => r.id === receipt);
+      take([source], true);
+      return { restored: item.name };
+    },
     putBack: async receipt => { const count = await sync.putBack(receipt); live.tell('vault', {}); return { count }; },
     status() { const state = log.state(); return { ...key.status(), back: key.back(), links: LINKS, sheet: state.sheet ? `https://docs.google.com/spreadsheets/d/${state.sheet}/edit` : null, at: state.at ?? null, error: state.error ?? null, review: [...new Set((state.review ?? []).map(r => r.id))], altered: state.altered?.length ?? 0, gone: state.gone?.length ?? 0, unsent: store.get('SELECT COUNT(*) AS count FROM book_log WHERE sent=0').count, inbox: waiting().length, rows: store.get('SELECT COUNT(*) AS count FROM book_log').count }; },
     /** The sheet stays in the Drive. This PC only stops using it. */

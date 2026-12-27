@@ -13,7 +13,7 @@ export const COLUMNS = Object.freeze({
   symbol: ['symbol', 'trading symbol', 'tradingsymbol', 'scrip', 'stock symbol', 'scheme name', 'scheme', 'scrip name', 'stock name', 'fund name', 'fund', 'company', 'security', 'security name', 'instrument', 'name'],
   qty: ['quantity', 'qty', 'units', 'shares', 'traded qty', 'quantity traded', 'filled quantity', 'no of shares', 'number'],
   price: ['price', 'trade price', 'trade price wght avg price', 'average price', 'avg price', 'avg trade price', 'nav', 'rate', 'price per unit', 'market rate'],
-  amount: ['amount', 'value', 'trade value', 'net amount', 'transaction amount', 'net total'], charges: ['charges', 'fee', 'fees', 'total charges', 'brokerage', 'stamp duty'],
+  reported: ['signed net', 'signed settlement', 'signed cash'], amount: ['amount', 'value', 'trade value', 'net amount', 'transaction amount', 'net total'], charges: ['charges', 'fee', 'fees', 'total charges', 'brokerage', 'stamp duty'],
   expiry: ['expiry date', 'expiry', 'contract expiry'], trade: ['trade id', 'trade no', 'trade number'],
   exchange: ['exchange', 'exch'], segment: ['segment', 'instrument type'], bought: ['bought'], account: ['account', 'portfolio'], note: ['note', 'notes', 'remarks'],
 });
@@ -89,7 +89,7 @@ export function csvRows({ headers, table }, { map, order = 'DMY', account = 'Mai
     if (!qty) return { row, why: 'has no quantity' };
     if (price === null && !['split', 'bonus', 'hold'].includes(kind)) return { row, why: 'has no price' };
     const fee = readNumber(get('charges'));
-    return { row, ...(kind === 'hold' ? { bought: get('bought') } : {}), account: get('account').slice(0, 40) || account, day, kind: kind === 'buy' && number < 0 ? 'sell' : kind, qty, price: price === null ? null : Math.abs(price), charges: fee === null ? (charges === 'none' ? 0 : null) : Math.abs(fee), note: get('note').slice(0, 280), said: money ? null : { key: get('key'), isin: get('isin').toUpperCase(), code: get('code'), symbol: get('symbol'), exchange: get('exchange').toUpperCase() } };
+    return { row, reported: readNumber(get('reported')), ...(kind === 'hold' ? { bought: get('bought') } : {}), account: get('account').slice(0, 40) || account, day, kind: kind === 'buy' && number < 0 ? 'sell' : kind, qty, price: price === null ? null : Math.abs(price), charges: fee === null ? (charges === 'none' ? 0 : null) : Math.abs(fee), note: get('note').slice(0, 280), said: money ? null : { key: get('key'), isin: get('isin').toUpperCase(), code: get('code'), symbol: get('symbol'), exchange: get('exchange').toUpperCase() } };
   });
 }
 /** Many small fills of one order become one row at their average price. Returns and tax stay the same. */

@@ -1,3 +1,4 @@
+import { StatementCheck } from './Review.jsx';
 import { Grid } from './Continuity.jsx';
 import React, { useState } from 'react';
 import { reload, reloadAll, send } from '../client.js';
@@ -11,7 +12,7 @@ import { offerOwn } from './ownRows.js';
 import { TRADE_KINDS } from './TradeForm.jsx';
 
 const WHAT = { account: 'an account from Settings > Market records', workspace: 'the full backup from Settings > Market records', lists: 'the lists from Settings > Market records', csv: 'a table of trades', statement: 'a mutual fund statement', note: 'a contract note' };
-const FIELDS = [['day', 'Date'], ['kind', 'Buy or sell'], ['symbol', 'Symbol or fund name'], ['isin', 'ISIN'], ['code', 'Scheme or BSE code'], ['exchange', 'Exchange'], ['qty', 'Quantity'], ['price', 'Price'], ['amount', 'Amount'], ['charges', 'Charges'], ['account', 'Account'], ['segment', 'Segment'], ['note', 'Note']];
+const FIELDS = [['day', 'Date'], ['kind', 'Buy or sell'], ['symbol', 'Symbol or fund name'], ['isin', 'ISIN'], ['code', 'Scheme or BSE code'], ['exchange', 'Exchange'], ['qty', 'Quantity'], ['price', 'Price'], ['amount', 'Amount'], ['reported', 'Signed settlement'], ['charges', 'Charges'], ['account', 'Account'], ['segment', 'Segment'], ['note', 'Note']];
 const plural = (count, one, many = one + 's') => `${formatNumber(count, 0)} ${count === 1 ? one : many}`;
 const COLUMNS = [
   { id: 'day', label: 'Date', kind: 'day', get: row => row.day, render: row => formatDay(dayText(row.day)) }, { id: 'kind', label: 'What', kind: 'text', get: row => TRADE_KINDS[row.kind] }, { id: 'name', label: 'Holding', kind: 'text', get: row => (['charge', 'deposit', 'withdraw'].includes(row.kind) ? '' : row.unknown ? row.said : row.name), render: (row, value) => (row.unknown ? <span className="ms-warn">{value}, not found</span> : value) },
@@ -57,6 +58,7 @@ export function ImportFile({ accounts, onClose }) {
       {seen.unknown.length > 0 && <p className="ms-warn">No source knows {seen.unknown.slice(0, 6).join(', ')}{seen.unknown.length > 6 ? ` and ${seen.unknown.length - 6} more` : ''}. {seen.unknown.length === 1 ? 'It comes in by name, and you can say later what it is.' : 'They come in by name, and you can say later what they are.'}</p>}
       {seen.short.length > 0 && <details open={seen.short.length < 4}><summary className="ms-warn">{plural(seen.short.length, 'sale has', 'sales have')} too few units before {seen.short.length === 1 ? 'it' : 'them'}. An earlier purchase, a bonus or a split is not in this file</summary><ul>{seen.short.map(text => <li key={text}>{text}</li>)}</ul></details>}
       {seen.left > 0 && <details><summary>{plural(seen.left, 'line')} left out</summary><ul>{seen.bad.map(row => <li key={row.row}>Line {row.row}: {row.why}</li>)}</ul></details>}
+      <StatementCheck rows={seen.checks} />
       {!!seen.totals?.length && <details open><summary>Statement totals by account</summary>
         <p>Signed rupees before booking. Missing fees leave the net open. Review short sales and excluded lines separately.</p>
         <Grid headings={['Account', 'Entry', 'Status', 'Lines', 'Entries', 'Gross', 'Known fees', 'Missing fees', 'Net']}

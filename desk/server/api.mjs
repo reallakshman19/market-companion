@@ -1,3 +1,4 @@
+import { dropHolding } from './restore.mjs';
 import { statement, changedRanks, movementHistory } from './continuity.mjs';
 import { validDay as validResearchDate } from '../../shared/rank/facts.js';
 import { universe, watch, risk, journal } from './research.mjs';
@@ -93,7 +94,8 @@ export function createApi(app) {
     },
     'DELETE /docs/:kind/:id': ({ kind, id }) => {
       if (!DOC_KINDS.has(kind)) fail('There is no such thing', 404);
-      const gone = store.dropDoc(kind, idOf(id));
+      const gone = kind === 'holding' ? dropHolding(store, idOf(id)) : store.dropDoc(kind, idOf(id));
+      if (kind === 'holding') app.vault.changed();
       if (kind === 'list') { app.keepLists(); alerts.load(); }
       if (kind === 'plan') portfolio.changed();
       live.tell('doc', { kind, id });
@@ -235,6 +237,7 @@ export function createApi(app) {
     'POST /vault/signin': () => ({ address: app.googleKey.address() }),
     'POST /vault/sync': async ({ body }) => { const result = await app.vault.run({ whole: Boolean(body.whole) }); return { ...app.vault.status(), note: result.note }; },
     'GET /vault/receipts': () => app.vault.receipts(),
+    'POST /vault/restore-local': ({ body }) => app.vault.restoreLocal(body?.receipt),
     'POST /vault/back': ({ body }) => app.vault.putBack(body?.receipt),
     'DELETE /vault': async () => { await app.vault.stop(); return app.vault.status(); },
     'GET /inbox': () => app.vault.look(),

@@ -73,3 +73,21 @@ export function movementHistory(store, clock, list, selected, count) {
   }
   return { dates: dates.slice(1), rows };
 }
+
+/** Count the latest saved version per closing day. Only compare successive observed closes. */
+export function sessionSummary(store, runs) {
+  const byClose = new Map();
+  for (const r of runs) if (!byClose.has(r.day) || byClose.get(r.day).sequence < r.sequence) byClose.set(r.day, r);
+  const ordered = [...byClose.values()].sort((a, b) => a.day.localeCompare(b.day));
+  const comparisons = ordered.slice(1).map((r, i) => {
+    const earlier = ordered[i];
+    if (earlier.sequence >= r.sequence) return { before: earlier.day, after: r.day, warning: 'Out-of-order capture' };
+    try {
+      const { changes: _, ...totals } = changedRanks(store, earlier.run, r.run);
+      return totals;
+    } catch (error) {
+      return { before: earlier.day, after: r.day, warning: error.message };
+    }
+  });
+  return { comparisons, moves: comparisons.reduce((sum, c) => sum + (c.transitions ?? 0), 0) };
+}

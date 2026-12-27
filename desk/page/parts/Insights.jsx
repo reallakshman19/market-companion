@@ -97,6 +97,10 @@ function Diary() {
         [r.day, r.future ? '—' : r.session ? 'Session' : 'Closed', r.future ? 'Upcoming' : r.runs || r.attempts ? 'Recorded' : 'No run', r.attempts, r.failures, r.runs, r.close, r.facts, r.usable, r.companies])} />
       <h4>Ranking history by capture date</h4>
       <Grid headings={['Version', 'Captured', 'Close', 'Eligible', 'Universe', 'Top group']} rows={d.runs.map(r => [r.sequence, r.known, r.day, r.ranked, r.total, r.top])} />
+      <h4>Closing session checks</h4>
+      <p>{d.days.filter(r => r.runs || r.attempts).length} of 14 days with local activity · {d.days.filter(r => r.future).length} upcoming · {d.moves} incumbent moves across {d.comparisons.filter(c => !c.warning).length} verified pairs. Unobserved sessions are skipped.</p>
+      {d.comparisons.length > 0 && <Grid headings={['Earlier', 'Later', 'Moves', 'New', 'Dropped', 'Eligibility', 'Check']}
+        rows={d.comparisons.map(c => [c.before, c.after, c.transitions, c.added, c.removed, c.eligibility, c.warning || 'Compared'])} />}
       <CompareRuns runs={d.runs} />
       {symbol && <StoryCheck stories={d.stories} />}
     </>}</Loaded></>;
