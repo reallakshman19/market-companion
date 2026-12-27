@@ -1,3 +1,4 @@
+import {benchmarks,history} from './reviewhistory.mjs';
 import {retention,savedReview} from './retention.mjs';
 import {issuerMention} from '../../shared/rank/context.js';
 import { reviewFacts } from './reviewFacts.mjs';
@@ -83,7 +84,7 @@ export function personalBrief({store,clock,portfolio}) {
     const latest = notes.find(n => n.key === h.key);
     if (latest?.due && latest.due <= today) h.flags.push('Journal review due');
   }
-  return { ...savedReview(store),muscat:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Muscat'}).format(clock.now()),facts:reviewFacts(store,today),today,day:daily.day,last:daily.last,book,notes, ...coverage(store,today,book), performance:follow(store, clock) };
+  return { benchmarks:benchmarks(store),...savedReview(store),muscat:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Muscat'}).format(clock.now()),facts:reviewFacts(store,today),today,day:daily.day,last:daily.last,book,notes, ...coverage(store,today,book), performance:follow(store, clock) };
 }
 
 export function personalRoutes(app) {
@@ -91,6 +92,7 @@ export function personalRoutes(app) {
   const position = key => portfolio.overview(null).holdings.find(h => h.key === key) ?? bad('Refresh and select a current holding.');
   return {
     ...retention(store),
+    'POST /personal/history':({body})=>history(store,portfolio.overview(null).holdings,clock.today(),body),
     'GET /personal': () => personalBrief(app),
     'POST /personal/note': ({body}) => {
       const h = position(body.key);

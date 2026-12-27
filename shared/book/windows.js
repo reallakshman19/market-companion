@@ -44,3 +44,25 @@ export function fieldWindows(text, days) {
       [...dates].filter(d => !seen.has(d)).join(', '), length - dates.size];
   });
 }
+
+export function checkpoint(text,days){
+  const data=readTable(text,['Date (Muscat)','Observation source','Rank date','Evidence gap']);
+  const ledger=days.map(({day,future,current})=>{
+    const records=data.filter(r=>r['Date (Muscat)']===day);
+    const row=records[0],close=row?.['Rank date'],gap=row?.['Evidence gap'];
+    const flags=[];
+    if(records.length>1)flags.push('Duplicate');
+    if(row&&!row['Observation source'])flags.push('Missing source');
+    if(row&&(!validDay(close)||close>day))flags.push('Check rank date');
+    if(gap&&!/^(none|no|0|—)$/i.test(gap))flags.push('Evidence gap');
+    const state=future?'Future':flags.length?flags.join(', '):row?'Recorded':current?'Due or missing':'Missing';
+    return [day,state,future?null:close,future?null:gap];
+  });
+  const summaries=[7,14].map(n=>{
+    const window=ledger.slice(0,n),count=s=>window.filter(r=>s.includes(r[1])).length;
+    const verified=count(['Recorded']),pending=count(['Future','Due or missing']),missing=count(['Missing']);
+    return [n,window.at(-1)[0],verified,missing,n-pending-missing-verified,pending,
+      pending?'In progress':verified===n?'Coverage complete · review quality':'Review gaps'];
+  });
+  return {ledger,summaries,ignored:data.filter(r=>!days.some(d=>d.day===r['Date (Muscat)']&&!d.future)).length};
+}

@@ -43,7 +43,7 @@ export function Packet({d,h,index,amounts,story,list,setList,attach}) {
     if(link)attach({id,run:packet.run,workflow:packet.workflow,url:story?.url||''});
   }
   return <section>
-    <Restore items={d.snapshots}/>
+    <Restore age={d.age} items={d.snapshots}/>
     <h3>Evidence package · {packet.focus}</h3>
     <p>Local session only. Exports include company names and the selected financial history. Review sources before sharing.</p>
     <div className="mb-tools"><label>March statements JSON <input type="file" accept=".json" onChange={async e=>{
@@ -67,6 +67,10 @@ export function Packet({d,h,index,amounts,story,list,setList,attach}) {
       <p>Quarter sum ₹{packet.analysis.bridge.total.toFixed(3)} · imported trailing EPS ₹{company.eps??'—'} · quarterly P/E {packet.analysis.bridge.pe?.toFixed(3)??'—'}. Confirm dilution, bonus adjustments and currency. Neither series overwrites the other.</p>
       <Table name="quarterly comparison" columns={['End','EPS ₹','Source']} rows={packet.analysis.bridge.rows.map(r=>[r.end,r.eps,r.source])}/>
     </details>:<p>Quarter series incomplete or incompatible. Use four consecutive INR quarter ends and HTTPS sources.</p>)}
+    {packet.analysis.bases?.length>0&&<details open><summary>Valuation bases · {company.day} · ₹{company.price}</summary>
+      <p>All INR multiples use one close. A matching multiple checks arithmetic only. Quarterly sums can differ from reported trailing EPS due to share weights and adjustments.</p>
+      <Table name="valuation bases" columns={['Basis','Date','EPS ₹','Repriced P/E','Published P/E','Difference x','Status','Source']} rows={packet.analysis.bases}/>
+    </details>}
     {company?.comparison&&(packet.analysis.comparison?<details open><summary>Compare EPS sources</summary>
       <p>Comparison sum {packet.analysis.comparison.total.toFixed(3)} {packet.analysis.comparison.currency} · {packet.analysis.comparison.currency!=='INR'?'Currency mismatch · no INR multiple': 'P/E '+(packet.analysis.comparison.pe?.toFixed(3)??'unavailable')+' · EPS difference '+packet.analysis.comparison.delta.toFixed(3)}</p>
       {reference&&<p>Local reference P/E {reference.value} ({reference.date}) · implied EPS ₹{(company.price/reference.value).toFixed(3)} at ₹{company.price} ({company.day}). {reference.date!==company.day?'Different dates. Treat as a sensitivity check.':''}</p>}

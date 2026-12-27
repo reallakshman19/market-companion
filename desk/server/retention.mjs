@@ -1,13 +1,15 @@
+import {archive} from './reviewarchive.mjs';
 import {randomUUID} from 'node:crypto';
 import {preferences} from '../../shared/rank/exposure.js';
 
 function invalid(message){throw Object.assign(Error(message),{status:400});}
 export function savedReview(store){
-  return {limits:store.doc('reviewSettings','limits')?.limits??{},
+  return {age:store.doc('reviewSettings','age')?.days,limits:store.doc('reviewSettings','limits')?.limits??{},
     snapshots:store.all("SELECT id,t,json_extract(json,'$.packet.run') run,json_extract(json,'$.packet.workflow') workflow FROM docs WHERE kind='researchArchive' ORDER BY t DESC")};
 }
 export function retention(store){
   return {
+    ...archive(store),
     'POST /personal/limits':({body})=>{
       let limits;
       try{limits=preferences(body.limits);}catch(e){invalid(e.message);}

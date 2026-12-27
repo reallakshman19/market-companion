@@ -23,7 +23,8 @@ export function statements(text,asOf){
          !r||Object.values(r).some(v=>!number(v))))throw Error('Check identifiers, dates, sources and numeric fields for '+x?.symbol);
     seen.add(x.symbol);
   }
-  return list.map(({symbol,day,price,eps,book,source,quote,years,quarters,comparison})=>({symbol,day,price,eps,book,source,quote,years,
+  return list.map(({symbol,day,price,eps,book,source,quote,years,quarters,comparison,bases})=>({symbol,day,price,eps,book,source,quote,years,
+    bases:Array.isArray(bases)?bases.map(({symbol,day,price,eps,pe,currency,basis,source})=>({symbol,day,price,eps,pe,currency,basis,source})):undefined,
     comparison:Array.isArray(comparison)?comparison.map(({end,eps,currency,source})=>({end,eps,currency,source})):undefined,
     quarters:Array.isArray(quarters)?quarters.map(({end,eps,currency,source})=>({end,eps,currency,source})):undefined}));
 }

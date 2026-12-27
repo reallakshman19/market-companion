@@ -1,9 +1,10 @@
+import { Archive } from './Archive.jsx';
 import React,{useState} from 'react';
 import {send} from '../client.js';
 import {assess} from './packet.js';
 import {Table} from './ReviewTable.jsx';
 
-export function Restore({items=[],id}){
+export function Restore({items=[],age,id}){
   const [record,show]=useState(null),[msg,say]=useState('');
   async function load(key){
     say('');show(null);
@@ -19,6 +20,7 @@ export function Restore({items=[],id}){
     {id?<button onClick={()=>load(id)}>Open linked evidence</button>:<label>Restore private snapshot <select value={record?.id??''} onChange={e=>load(e.target.value)}>
       <option value="">Choose saved evidence</option>{items.map(x=><option key={x.id} value={x.id}>{x.workflow} · {x.run} · {new Date(x.t).toISOString()}</option>)}
     </select></label>}
+    {!id&&<Archive key={record?.id} record={record} days={age} items={items} clear={()=>show(null)}/>}
     {msg&&<p>{msg}</p>}
     {record&&<section>
       <p>Frozen evidence · {record.packet.run} <button onClick={download}>Download restored record</button></p>

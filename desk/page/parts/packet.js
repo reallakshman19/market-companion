@@ -1,3 +1,4 @@
+import { bases } from '../../../shared/rank/research.js';
 import { reading } from '../../../shared/rank/reading.js';
 import { contextReview, reconcileEPS,quarterBridge } from '../../../shared/rank/context.js';
 import { analyse } from '../../../shared/rank/analysis.js';
@@ -21,6 +22,7 @@ export function build(d,h,list,symbol,index,amounts,cases,story){
   if(local)analysis.metrics.push(...local.items);
   const bridge=quarterBridge(x);
   if(bridge){
+    analysis.bases=bases(x,bridge,reconcileEPS(x,bridge));
     analysis.bridge=bridge;
     analysis.comparison=reconcileEPS(x,bridge);
     if(Number.isFinite(analysis.comparison?.pe))analysis.metrics.push({
