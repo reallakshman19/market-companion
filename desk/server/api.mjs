@@ -1,4 +1,5 @@
 /** What the page can ask for. Everything is under /api/mb/v1 and needs the sign-in cookie. */
+import { marketDay, positions } from './companion.mjs';
 import { observations } from './observations.mjs';
 import { mineMatcher } from '../../web/data/news.js';
 import { pairView } from '../../web/data/rates.js';
@@ -230,11 +231,19 @@ export function createApi(app) {
     'POST /vault/client': ({ body }) => { app.googleKey.save(body.client, body.secret); return app.vault.status(); },
     'POST /vault/signin': () => ({ address: app.googleKey.address() }),
     'POST /vault/sync': async ({ body }) => { const result = await app.vault.run({ whole: Boolean(body.whole) }); return { ...app.vault.status(), note: result.note }; },
-    'POST /vault/back': () => app.vault.putBack(),
+    'GET /vault/receipts': () => app.vault.receipts(),
+    'POST /vault/back': ({ body }) => app.vault.putBack(body?.receipt),
     'DELETE /vault': async () => { await app.vault.stop(); return app.vault.status(); },
     'GET /inbox': () => app.vault.look(),
     'POST /inbox/check': ({ body }) => app.vault.check(body.id, body.change ?? {}),
     'POST /inbox': ({ body }) => app.vault.decide({ add: (body.add ?? []).map(String), leave: (body.leave ?? []).map(String), costs: (body.costs ?? []).map(String), changes: body.changes ?? {} }),
+    'GET /companion/day': ({ query }) => marketDay(store, clock, query.get('date'), portfolio.overview(null).holdings),
+    'GET /companion/positions': ({ query }) => {
+      const account = accountOf(query), { result, trades } = portfolio.auditLots(account);
+      const current = store.doc('rankingHistory', 'latest');
+      const groups = new Map(current ? app.ranking.snapshot(current.run).rows.map(row => [row.id, row.group]) : []);
+      return positions(result, portfolio.overview(account), groups, trades);
+    },
     'GET /ranking': () => app.ranking.view(),
     'GET /ranking/observations': ({ query }) => observations(store, clock, query.get('start') ?? clock.today()),
     'GET /ranking/snapshot': ({ query }) => app.ranking.snapshot(query.get('run') ?? ''),

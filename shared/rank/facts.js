@@ -50,7 +50,7 @@ export function readFacts(rows, { today, held = {}, trusted = new Set() } = {}) 
     if ((value < figure[2] || value > figure[3]) && !trusted.has(row.id)) { note(row, 'is far from anything usual. It waits until you have looked at it', true); continue; }
     good.push({ row, name, day, page, figure, value });
   }
-  const close = (a, b) => Math.abs(a - b) <= Math.max(0.5, Math.abs(b) * 0.08), order = (a, b) => (a.day === b.day ? (a.row.id < b.row.id ? -1 : 1) : a.day < b.day ? -1 : 1);
+  const close = (a, b) => Math.abs(a - b) <= Math.max(0.5, Math.abs(b) * 0.08), order = (a, b) => (a.day === b.day ? (a.row.revisedAt || 0) - (b.row.revisedAt || 0) || (a.row.id < b.row.id ? -1 : 1) : a.day < b.day ? -1 : 1);
   for (const [name, [field]] of Object.entries(FIGURES)) {
     const own = good.filter(item => item.figure && item.name === name).sort(order); let last = null;
     for (const item of own) {

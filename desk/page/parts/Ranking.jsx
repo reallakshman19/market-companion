@@ -1,3 +1,4 @@
+import { Calculation, Research, Rationale } from './Research.jsx';
 import React, { useState } from 'react';
 import { RankingRuns, Support } from './RankingRuns.jsx';
 import { reload, send, useData } from '../client.js';
@@ -15,11 +16,12 @@ const Page = ({ link, children }) => (/^https?:\/\//.test(link ?? '') ? <a href=
 const request = rows => `Please look up these figures on the web. For each one give the value, its date and the link of the page that says so. Use the figures of the whole group (consolidated). Don't use your memory, and don't guess. If you find nothing, say so.\n\n${rows.map(row => `${row.name} (${row.symbol}): ${row.wanted.first.length ? row.wanted.first.join('; ') : row.wanted.more.join('; ')}`).join('\n')}\n\nWhat they mean\n${[...new Set(rows.flatMap(row => (row.wanted.first.length ? row.wanted.first : row.wanted.more)))].map(name => `${name}: ${MEANINGS[name]}`).join('\n')}\n\nIf you can open my Google Sheet Market_Vault, add each one as a row in the tab Facts. Follow the tab Read me first.`;
 
 function AddFact({ facts, onClose, today, start }) {
-  const [form, setForm] = useState({ name: start ?? '', field: facts[0].name, value: '', link: '', day: today }), [problem, setProblem] = useState(null), set = patch => setForm({ ...form, ...patch }), fact = facts.find(item => item.name === form.field);
+  const [form, setForm] = useState(typeof start === 'object' && start ? start : { name: start ?? '', field: facts[0].name, value: '', link: '', day: today }), [problem, setProblem] = useState(null), set = patch => setForm({ ...form, ...patch }), fact = facts.find(item => item.name === form.field);
   return <Dialog title="Add a fact" onClose={onClose}><form className="mb-form" onSubmit={event => { event.preventDefault(); send('/facts', form).then(() => send('/ranking/run', {})).then(() => { reload(PATH); onClose(); }, setProblem); }}>
     <label>Company or fund, by symbol or name <input required maxLength={120} value={form.name} onChange={event => set({ name: event.target.value })} /></label>
-    <label>Fact <select value={form.field} onChange={event => set({ field: event.target.value })}><optgroup label="Figures">{facts.filter(item => item.unit).map(item => <option key={item.name}>{item.name}</option>)}</optgroup><optgroup label="What happened">{facts.filter(item => !item.unit).map(item => <option key={item.name}>{item.name}</option>)}</optgroup></select></label>
-    {fact.unit ? <label>Value, {fact.unit} <input required inputMode="decimal" value={form.value} onChange={event => set({ value: event.target.value })} /></label> : <p>Counts {formatSigned(fact.points, 0)} points for 180 days.</p>}
+    <label>Fact <select value={form.field} onChange={event => set({ field: event.target.value, inputs: [], value: "", useInputs: false })}><optgroup label="Figures">{facts.filter(item => item.unit).map(item => <option key={item.name}>{item.name}</option>)}</optgroup><optgroup label="What happened">{facts.filter(item => !item.unit).map(item => <option key={item.name}>{item.name}</option>)}</optgroup></select></label>
+    {fact.unit ? <label>Value, {fact.unit} <input required inputMode="decimal" value={form.value} onChange={event => set({ value: event.target.value, useInputs: false })} /></label> : <p>Counts {formatSigned(fact.points, 0)} points for 180 days.</p>}
+    <Calculation form={form} set={set} />
     <label>Address of the page that says so <input required type="url" placeholder="https://" value={form.link} onChange={event => set({ link: event.target.value })} /></label><label>Date of the fact <input required type="date" max={today} value={form.day} onChange={event => set({ day: event.target.value })} /></label>
     {problem && <Problem error={problem} />}<div className="mb-tools"><button type="submit">Add</button><button type="button" onClick={onClose}>Cancel</button></div></form></Dialog>;
 }
@@ -31,10 +33,11 @@ function Weights({ data }) {
     <p className="ms-source">Stored data brings up to {formatNumber(total, 0)}, facts from the web up to {formatNumber(Number(shown.web) || 0, 0)}, memory 0.</p>{problem && <Problem error={problem} />}
     <div className="mb-tools"><button type="button" disabled={!draft} onClick={() => keep(draft)}>Use these</button><button type="button" onClick={() => keep(data.usual)}>Back to the start values</button></div></Box>;
 }
-function One({ id, parts, onClose }) {
+function One({ id, parts, onClose, revise }) {
   const { now, go } = useMarketB(), state = useData(`/ranking/one?key=${encodeURIComponent(id)}`, { on: 'ranking' }), fund = id.startsWith('FUND|');
   return <Dialog title={state.data?.name ?? 'Points'} onClose={onClose}><Loaded state={state} what="its points">{row => <>
     <Facts items={[['Total', formatNumber(row.total, 0)], ...(fund ? [] : [['Stored', formatNumber(row.stored, 0)], ['Web', formatNumber(row.web, 0)]]), ['Data there', `${row.data}%`], ['Place', row.ranked ? row.place ?? 'yes' : 'none, too little data']]} />{row.note && <p className="ms-note">{row.note}. Selling after that can save tax.</p>}
+    {!fund && <><Rationale row={row} /><Research row={row} correct={fact => revise({ name: row.symbol, field: fact.name, day: fact.day, value: String(fact.value ?? ''), link: fact.source ?? '', period: fact.period ?? '', currency: fact.currency ?? '', revises: fact.id })} /></>}
     <Support row={row} /><div className="mb-short"><Table label="Every measure" file="points" rows={row.measures.map(item => ({ ...item, key: item.name }))} columns={[...(fund ? [] : [{ id: 'part', label: 'Part', kind: 'text', get: item => parts[item.part] }]), { id: 'name', label: 'Measure', kind: 'text', get: item => item.name }, { id: 'share', label: 'Earned', kind: 'percent', digits: 0, get: item => (item.share === null ? null : item.share * 100) }, { id: 'words', label: 'Now', kind: 'text', get: item => item.words ?? 'not known, counts as the middle' }]} /></div>
     {row.facts.length > 0 && <><h4>Figures from the tab Facts</h4><ul>{row.facts.map(item => <li key={item.id}>{item.id} · {item.name}: {formatNumber(item.value, 2)} {item.unit} {item.period}, <Page link={item.link}>{formatDay(item.day, now)}</Page>{item.single && ', only one page says so'}</li>)}</ul></>}
     {row.happened.length > 0 && <><h4>What happened, from the web</h4><ul>{row.happened.map(item => <li key={item.id}>{formatSigned(item.points, 0)}: <Page link={item.link}>{item.name}</Page>, {formatDay(item.day, now)}{item.single && ', only one page says so'}</li>)}</ul></>}
@@ -60,7 +63,7 @@ function View({ data }) {
     {ranked.length > 0 && <Box title="All with a place"><Table label="Ranking" file="ranking" rows={ranked.map(row => ({ ...row, key: row.id }))} onPick={row => setOpen(row.id)} columns={columns} /></Box>}
     {data.funds.length > 0 && <Box title="Funds you hold"><Table label="Funds you hold" file="ranking-funds" rows={data.funds.map(row => ({ ...row, key: row.id }))} onPick={row => setOpen(row.id)} columns={[{ id: 'symbol', label: 'Fund', kind: 'text', get: row => row.symbol }, { id: 'total', label: 'Points of 100', kind: 'number', digits: 0, get: row => (row.ranked ? row.total : null) }, { id: 'data', label: 'Data there', kind: 'percent', digits: 0, get: row => row.data }, { id: 'good', label: 'For', kind: 'text', get: row => row.good.join('; ') || NONE }, { id: 'bad', label: 'Against', kind: 'text', get: row => row.bad.join('; ') || NONE }]} /><p className="ms-source">3-year returns from every start, the worst fall, the place among funds of the same kind, and the cost.</p></Box>}
     {others.length > 0 && <Box title="Facts that don't count"><ul>{others.slice(0, 30).map(item => <li key={item.id + item.why}>{item.name}, {item.field || 'no fact named'}: it {item.why}.</li>)}</ul></Box>}
-    <Weights data={data} />{open && <One id={open} parts={data.parts} onClose={() => setOpen(null)} />}{adding !== null && <AddFact facts={data.facts} today={today} start={adding} onClose={() => setAdding(null)} />}</>;
+    <Weights data={data} />{open && <One id={open} revise={value => { setOpen(null); setAdding(value); }} parts={data.parts} onClose={() => setOpen(null)} />}{adding !== null && <AddFact facts={data.facts} today={today} start={adding} onClose={() => setAdding(null)} />}</>;
 }
 export function Ranking() {
   const state = useData(PATH, { on: 'ranking' });

@@ -1,3 +1,4 @@
+import { Daily } from '../parts/Companion.jsx';
 import React, { useMemo, useState } from 'react';
 import { GridLayout, useContainerWidth } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
@@ -85,6 +86,7 @@ export default function Desk({ item, panel: single }) {
     saveDoc('layout', next, { name, panels: current.panels }).then(() => { reloadAll('/docs/layout'); setNaming(null); open(next); }, () => {});
   };
   return <>
+    {!editing && <Daily />}
     <div className="mb-tools mb-bar">
       <label>Layout <select value={current.id} onChange={event => open(event.target.value)}>{layouts.filter(layout => layout.panels).map(layout => <option key={layout.id} value={layout.id}>{layout.name}</option>)}</select></label>
       <button type="button" aria-pressed={editing} onClick={() => setEditing(!editing)}>{editing ? 'Done' : 'Customize'}</button>

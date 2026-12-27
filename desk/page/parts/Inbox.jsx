@@ -1,3 +1,4 @@
+import { Reconciliation } from './Reconciliation.jsx';
 import React, { useState } from 'react';
 import { call, reload, reloadAll, send, useData } from '../client.js';
 import { useMarketB } from '../context.js';
@@ -41,6 +42,7 @@ function Google({ vault }) {
   const signIn = () => { const tab = window.open('about:blank', '_blank'); run(send('/vault/signin').then(({ address }) => { if (tab) { tab.opener = null; tab.location.href = address; } else throw new Error('The browser blocked the new tab. Allow pop-ups for this page'); }).catch(error => { tab?.close(); throw error; }), 'Sign in with Google in the new tab. This page notices when it is done'); };
   const steps = !vault.client || setup, trouble = vault.altered + vault.gone;
   return <>
+    <Reconciliation />
     {vault.client && vault.ready && <><Facts items={[['Last sync', vault.at ? formatWhen(vault.at, now) : 'Not yet'], ['Waiting to go out', formatNumber(vault.unsent, 0)], ['Rows in the book', formatNumber(vault.rows, 0)]]} />
       {vault.review?.length > 0 && <p className="ms-warn">Unposted or disputed Book IDs · {vault.review.join(", ")}. Review the receipts in the sheet.</p>}
       {vault.error && <p className="ms-warn">{vault.error}. Your book here is complete, and new rows go out later.</p>}

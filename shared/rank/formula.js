@@ -44,7 +44,7 @@ export const readWeights = said => Object.fromEntries(Object.entries(START_WEIGH
 export function rate(x, said) {
   const weights = readWeights(said), measures = measuresFor(x.money).map(row => {
     const value = row.read(x), there = value !== null && value !== undefined && Number.isFinite(value), share = there ? clamp((value - row.bad) / (row.good - row.bad), 0, 1) : null;
-    return { name: row.name, part: row.part, weight: row.weight, value: there ? value : null, share, words: there ? row.words(value, x) : null };
+    return { name: row.name, part: row.part, bad: row.bad, good: row.good, weight: row.weight, value: there ? value : null, share, words: there ? row.words(value, x) : null };
   });
   const parts = {}; let seen = 0;
   for (const part of STORED) { const own = measures.filter(row => row.part === part), all = sum(own, row => row.weight); parts[part] = Math.round(weights[part] * sum(own, row => row.weight * (row.share ?? 0.5)) / all); seen += weights[part] * sum(own.filter(row => row.share !== null), row => row.weight) / all; }

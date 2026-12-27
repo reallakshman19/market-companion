@@ -1,3 +1,4 @@
+import { Workbench } from '../parts/Companion.jsx';
 import React, { useEffect, useMemo, useState } from 'react';
 import { call, reload, reloadAll, send, useData, useDoc, useQuotes } from '../client.js';
 import { useMarketB } from '../context.js';
@@ -42,6 +43,7 @@ function Holdings({ data, account, accounts, act, view, keep }) {
   if (!data.count) return <Box title="Nothing here yet"><p>Put in what you own once. After that, prices, returns and tax are worked out here by themselves.</p><div className="mb-tools"><button type="button" onClick={() => go({ tab: 'portfolio', sub: 'own' })}>Add what I own</button><button type="button" onClick={() => act('import')}>Import trades</button><button type="button" onClick={() => act('add')}>Add by hand</button></div><p className="ms-note">From this browser: open Settings &gt; Market records in the app, save both files there, and import them here.</p></Box>;
   const priced = rows.filter(row => row.value !== null).length, open = rows.find(row => row.key === chosen), owe = data.totals.owe, net = totals.value - owe, rate = view.money ? quote(`FX|${view.money}/INR`)?.ltp : null, noCost = rows.filter(row => row.gaps?.paid).length, noDay = rows.filter(row => row.gaps?.day).length;
   return <>
+    <Workbench account={account} totals={data.totals} />
     <Box><Facts items={[...(owe ? [['Net worth', <b key="n" className="mb-big">{rs(net)}</b>], ['Own', rs(totals.value)], ['Owe', rs(owe)]] : [['Value', <b key="v" className="mb-big">{rs(totals.value)}</b>]]), ...(rate > 0 ? [[`In ${view.money}`, `${view.money} ${formatNumber(net / rate, 0)}`]] : []), ['Today', <Gain key="t" value={totals.today} share={totals.value - totals.today > 0 ? totals.today / (totals.value - totals.today) * 100 : null} digits={2} />], ['Paid', rs(totals.paid)], ['Gain', <Gain key="g" value={totals.gain} share={totals.share} />], ['A year (XIRR)', <Move key="x" value={percent(data.totals.xirr)} digits={1} />], ['Gain from sales', <Gain key="r" value={data.totals.realized} />], ['Dividends', rs(data.totals.dividends)]]} />
       {priced < rows.length && <p className="ms-source">Totals leave out {rows.length - priced} of {rows.length} holdings, because they have no price.</p>}
       {(noCost > 0 || noDay > 0) && <p className="ms-source">{noCost > 0 && `Gain leaves out ${noCost} ${noCost === 1 ? 'holding' : 'holdings'} without the price paid. `}{noDay > 0 && `The yearly return leaves out ${noDay} without a full date. `}You can fill that in under Trades, whenever you like.</p>}

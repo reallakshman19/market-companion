@@ -101,8 +101,15 @@ function SyncBar({ state }) {
   const { now } = useMarketS(), [note, setNote] = useState(null), [sure, setSure] = useState(false), { linked, unsent, busy } = state, at = state.state.at;
   useEffect(() => { void googleKey.prepare(); }, [linked]);
   const press = () => { setNote(null); book.run({ press: true }).then(result => setNote(result ? { text: result.came ? `${result.came} new from your sheet` : 'Up to date' } : null), error => setNote({ bad: true, text: error.message })); };
-  if (!linked) return <p className="ms-note">Your entries stay on this device. To share them with your PC, open the link that Market_Desk shows under Portfolio, Inbox.</p>;
+  useEffect(() => {
+    const retry = () => { if (linked && !book.get().busy) book.run().catch(error => setNote({ bad: true, text: error.message })); };
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [linked]);
+  if (!linked) return <p className="ms-note">{unsent} local receipts. Your entries stay on this device. To share them with your PC, open the link that Market_Desk shows under Portfolio, Inbox.</p>;
   return <><div className="ms-line"><button type="button" disabled={busy} onClick={press}>{busy ? 'Syncing' : 'Sync'}</button><span className="ms-quiet">{at ? `Last sync ${istDate(at) === istDate(now) ? formatClock(at) : formatDay(istDate(at), now)}` : 'Not synced yet'}{unsent > 0 && `, ${unsent} waiting to go out`}</span></div>
+    {state.state.receipt && <p>Last exchange · {state.state.receipt.came} received · {state.state.receipt.went} sent</p>}
+    {!!state.state.review?.length && <p className="ms-warn">Disputed entries · {new Set(state.state.review.map(row => row.id)).size}. Review them on Desk under Portfolio, Inbox.</p>}
     {note && <p role={note.bad ? 'alert' : 'status'} className={note.bad ? 'ms-warn' : 'ms-note'}>{note.text}{note.bad && '. Your entries are safe here.'}</p>}
     <details><summary>Google Sheet</summary><div className="ms-line">{state.state.sheet && <a href={`https://docs.google.com/spreadsheets/d/${state.state.sheet}/edit`} target="_blank" rel="noreferrer">Open the sheet</a>}{sure ? <button type="button" onClick={() => { book.unlink(); setSure(false); }}>Yes, stop using it</button> : <button type="button" onClick={() => setSure(true)}>Stop using it on this phone</button>}</div></details></>;
 }

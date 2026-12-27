@@ -2,6 +2,7 @@
  * The ranking: gathers what is known about each company, and lets the owner's formula count it. Facts come from the tab Facts of
  * the sheet, or are typed here. Prices are closing prices, so the list stands still until the next close or the next fact.
  */
+import { calculate, describeFacts } from '../../shared/rank/financial.js';
 import { closeInfo, freezeRun, snapshotOf } from './decisions.mjs';
 import { ends, PART_NAMES, rank, rate, rateFund, readWeights, START_WEIGHTS, STORED } from '../../shared/rank/formula.js';
 import { factName, factNumber, validDay, FIGURES, HAPPENINGS, pageOf, readFacts } from '../../shared/rank/facts.js';
@@ -37,7 +38,17 @@ export function createRanking({ store, clock, live, symbols, history, companies,
     const name = factName(said.field) ?? refuse('Choose a fact from the list'), page = pageOf(said.link) ?? refuse('Enter the address of the page that says so'), day = String(said.day ?? ''), figure = FIGURES[name], value = figure ? factNumber(said.value ?? '') : null;
     if (!/^\d{4}-\d\d-\d\d$/.test(day) || !validDay(day) || day > clock.today()) refuse('Enter the date of the fact'); if (figure && !Number.isFinite(value)) refuse('Enter the figure');
     const of = idOf(said) ?? refuse('No company or fund has that name'), fund = of.startsWith('FUND|'), about = fund ? fundBook.asSymbol(of) : symbols.byIsin(of), row = { made: clock.today(), by: 'pc', name: about?.name ?? clean(said.name, 120), isin: about?.isin ?? '', field: name, value: figure ? value : 'yes', unit: figure?.[1] ?? '', period: clean(said.period, 40), points: figure ? '' : HAPPENINGS[name], link: page.href, day, id: newId('F', clock.now()) };
-    put(row, false); later(); onChange(); return row;
+    const inputs = said.useInputs && Array.isArray(said.inputs) ? said.inputs.map(v => String(v ?? '').trim() ? Number(v) : null) : null;
+    const derived = inputs && calculate(figure?.[0], inputs);
+    if (inputs && (!Number.isFinite(derived) || Math.abs(derived - value) > 1e-8)) refuse('Check the calculation inputs or enter a direct value.');
+    const currency = clean(said.currency, 3).toUpperCase();
+    const revises = clean(said.revises, 80);
+    if (revises && !factRows().some(r => r.id === revises && r.of === of && factName(r.field) === name)) refuse('Choose the original company and measure for a revision.');
+    store.together(() => {
+      put(row, false);
+      store.putDoc('factOrigin', row.id, { inputs, currency, revises, captured: clock.now(), method: inputs ? 'Calculated' : 'Direct entry' });
+    });
+    later(); onChange(); return row;
   }
   function trust(id) { if (!store.get('SELECT 1 AS x FROM facts WHERE id=?', id)) refuse('That fact is gone', 404); store.putDoc('rank', 'trusted', { ids: [...trusted(), id].slice(-500) }); work.old = true; return { id }; }
 
@@ -47,7 +58,11 @@ export function createRanking({ store, clock, live, symbols, history, companies,
   /** Lots that count as long-term within two months: selling a few weeks later can save tax. */
   function taxNotes() { const out = new Map(); for (const lot of portfolio.tax(null).open) if (!lot.long && lot.turns && lot.gain > 0 && lot.days <= SOON) { const own = out.get(lot.key) ?? { qty: 0, day: lot.turns }; own.qty += lot.qty; own.day = Math.max(own.day, lot.turns); out.set(lot.key, own); } return new Map([...out].map(([key, { qty, day }]) => [key, `${Number(qty.toFixed(3))} units turn long-term by ${dayText(day)}`])); }
   async function work(trigger) {
-    const facts = new Map(), notes = [], today = clock.today(), rows = factRows(), okay = trusted(), said = weights(); for (const row of rows) { if (!row.of) { notes.push({ id: row.id, name: row.name, field: row.field, value: row.value, link: row.link, why: 'names no company or fund that is known here', waits: false }); continue; } (facts.get(row.of) ?? facts.set(row.of, []).get(row.of)).push(row); }
+    const facts = new Map(), notes = [], today = clock.today(), rows = factRows(), okay = trusted(), said = weights();
+    const revisions = new Map(store.docs('factOrigin').filter(v => v.revises).map(v => [v.id, v.captured]));
+    for (const row of rows) {
+      if (revisions.has(row.id)) row.revisedAt = revisions.get(row.id);
+      if (!row.of) { notes.push({ id: row.id, name: row.name, field: row.field, value: row.value, link: row.link, why: 'names no company or fund that is known here', waits: false }); continue; } (facts.get(row.of) ?? facts.set(row.of, []).get(row.of)).push(row); }
     const tones = archive.tones(), marks = announcements.marks(), groups = new Map(archive.companies.map(row => [row.symbol, row.group])), holdings = portfolio.overview(null).holdings, held = new Set(holdings.map(item => item.key)), shares = new Map();
     for (const share of [...archive.companies.map(row => symbols.bySymbol(row.symbol)), ...holdings.filter(item => item.asset === 'share').map(item => symbols.get(item.key)), ...[...facts.keys()].map(of => symbols.byIsin(of))]) if (share?.isin?.startsWith('INE') && share.segment === 'NSE_EQ') shares.set(share.key, share);
     const expected = clock.latestClose(), news = tones.days >= NEWS_DAYS, tax = taxNotes();
@@ -102,7 +117,19 @@ export function createRanking({ store, clock, live, symbols, history, companies,
     /** Every measure of one company or fund, and the pages behind it. */
     async one(id) {
       const { rows, funds, inputs, day } = await now(), row = rows.find(each => each.id === id) ?? funds.find(each => each.id === id) ?? refuse('That one is not in the ranking', 404), x = inputs.get(id);
-      return { ...row, day, run: current.run, headlines: x?.tone?.rows ?? [], announcements: x?.announced?.rows ?? [], happened: x?.web ?? [], facts: Object.entries(x?.facts ?? {}).map(([field, fact]) => ({ name: Object.keys(FIGURES).find(name => FIGURES[name][0] === field), ...fact })) };
+      const version = store.doc('rankRun', current.run);
+      const last = store.docs('rankRun').filter(v => v.sequence < version.sequence).sort((a, b) => b.sequence - a.sequence)[0];
+      let previous = null;
+      if (last) {
+        const prior = snapshotOf(store, last.run).rows.find(r => r.id === id);
+        if (prior) previous = { day: last.day, run: last.run, total: prior.total, web: prior.web, parts: prior.parts, place: prior.place };
+      }
+      const reason = !row.ranked ? 'Below evidence threshold ' + current.weights.ranked + '%' :
+        version.buy.some(item => item.key === id) ? 'Eligible for the saved top group' :
+        version.sell.some(item => item.key === id) ? 'Held and below the review threshold' :
+        row.total < version.floor ? 'Below the ' + version.floor + ' point threshold' : 'Outside the selected group by place';
+      const research = describeFacts(factRows().filter(r => r.of === row.isin), x, key => store.doc('factOrigin', key));
+      return { ...row, research, previous, reason, day, run: current.run, headlines: x?.tone?.rows ?? [], announcements: x?.announced?.rows ?? [], happened: x?.web ?? [], facts: Object.entries(x?.facts ?? {}).map(([field, fact]) => ({ name: Object.keys(FIGURES).find(name => FIGURES[name][0] === field), ...fact })) };
     },
     /** What the check of an answer may rely on: points, measures, facts, headlines and the owner's own holding. */
     async known(name, asked) {

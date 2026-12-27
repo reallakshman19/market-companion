@@ -9,6 +9,7 @@ import { checkHeadings, fromCells, newId, rulesFor } from '../../shared/vault/fo
 import { createGoogle, SCOPE } from '../../shared/vault/google.js';
 import { aboutRoot, doubles, fromAbout, fromTrade, lastWords, newRow, sayingOf, toAbout, toTrade, waitingIn, withoutNumbers } from '../../shared/vault/log.js';
 import { readInboxRow, twinOf } from '../../shared/vault/inbox.js';
+import { reconcile } from '../../shared/vault/reconcile.js';
 import { createSync } from '../../shared/vault/sync.js';
 import { API, HOST } from './config.mjs';
 import { readPrivate, writePrivate } from './auth.mjs';
@@ -214,7 +215,8 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
     },
     waiting: () => waiting().length,
     signedIn: () => { live.tell('vault', {}); quietly({ whole: true }); },
-    putBack: async () => { const count = await sync.putBack(); live.tell('vault', {}); return { count }; },
+    receipts: () => reconcile(all(), log.state()),
+    putBack: async receipt => { const count = await sync.putBack(receipt); live.tell('vault', {}); return { count }; },
     status() { const state = log.state(); return { ...key.status(), back: key.back(), links: LINKS, sheet: state.sheet ? `https://docs.google.com/spreadsheets/d/${state.sheet}/edit` : null, at: state.at ?? null, error: state.error ?? null, review: [...new Set((state.review ?? []).map(r => r.id))], altered: state.altered?.length ?? 0, gone: state.gone?.length ?? 0, unsent: store.get('SELECT COUNT(*) AS count FROM book_log WHERE sent=0').count, inbox: waiting().length, rows: store.get('SELECT COUNT(*) AS count FROM book_log').count }; },
     /** The sheet stays in the Drive. This PC only stops using it. */
     async stop() { await key.remove(); live.tell('vault', {}); },

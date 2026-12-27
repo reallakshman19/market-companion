@@ -419,6 +419,7 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
   return {
     /** A list of what you own: looked at first, then kept. */
     lookAtOwn: ownList.look, mean: ownList.mean, check, keepBatch, sayingSame: same, tradeRows: rows, takeOwn: async (list, asOf, name) => { const result = await ownList.take(list, asOf, name); about.clear(); return result; },
+    auditLots: account => ({ result: book(account), trades: rowsOf(account) }),
     overview, returns, tax, trySale, save, remove, rename, open, preview, take, undo, takeSuggested, dismiss, changed, describe, find,
     suggested,
     trades: account => rowsOf(account).map(({ seq: _, ...row }) => ({ ...row, symbol: MONEY.has(row.kind) ? '' : aboutOf(row.key, row.name).symbol })).reverse(),

@@ -1,0 +1,38 @@
+import React, { useState } from 'react';
+import { reload, send, useData } from '../client.js';
+
+function wording(row) {
+  return row ? [row.account, row.action, row.name, row.code, row.day,
+    row.quantity !== '' && row.quantity != null ? 'Qty ' + row.quantity : '',
+    row.price !== '' && row.price != null ? 'Price ' + row.price : '',
+    row.charges !== '' && row.charges != null ? 'Fees ' + row.charges : ''].filter(Boolean).join(' · ') : 'No record';
+}
+
+export function Reconciliation() {
+  const { data, error } = useData('/vault/receipts', { on: 'vault trades' });
+  const [filter, setFilter] = useState(''), [note, setNote] = useState(''), [busy, setBusy] = useState(false);
+  async function repair(item) {
+    setBusy(true);
+    try {
+      const result = await send('/vault/back', { receipt: item.id });
+      setNote(result.count ? 'Local receipt sent. Sync again to verify.' : 'No rows changed. Refresh the sheet and check again.');
+    } catch (err) { setNote(err.message); }
+    finally { setBusy(false); reload('/vault/receipts'); reload('/vault'); }
+  }
+  if (!data) return <p>{error?.message ?? 'Reading receipts…'}</p>;
+  return <details><summary>Reconcile transactions · {data.corrected} corrections · {data.disputed} for review</summary>
+    {data.last && <p>Last Book exchange · {data.last.came} received · {data.last.went} sent · {new Date(data.last.at).toLocaleString()}</p>}
+    <label>Find a receipt <input type="search" value={filter} onChange={e => setFilter(e.target.value)} placeholder="ID, account, symbol or status" /></label>
+    <p role="status">{note}</p>
+    <div className="mb-short">{data.items.filter(row => JSON.stringify(row).toLowerCase().includes(filter.toLowerCase())).map(item =>
+      <div key={item.id} style={{ overflowWrap: 'anywhere' }}>
+        <b>{item.status} · {item.id}</b>
+        <p>Local · {wording(item.local)} {item.local?.replaces && ' · replaces ' + item.local.replaces}</p>
+        {item.variants.map((row, i) => <p className="ms-warn" key={i}>Sheet · {wording(row)}</p>)}
+        {item.repair && <details><summary>Resolve this receipt</summary>
+          <p>Restore the local version on the sheet, or leave both untouched and verify the original first.</p>
+          <button type="button" disabled={busy} onClick={() => repair(item)}>Restore this local receipt to Google</button>
+        </details>}
+      </div>)}</div>
+  </details>;
+}
