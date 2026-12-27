@@ -1,4 +1,4 @@
-import { Table } from './Evidence.jsx';
+import { Table } from './ReviewTable.jsx';
 import React, { useState } from 'react';
 import { reload, send, useData } from '../client.js';
 
@@ -47,6 +47,10 @@ export function Reconciliation() {
   if (!data) return <p>{error?.message ?? 'Reading receipts…'}</p>;
   return <details><summary>Reconcile transactions · corrections {data.corrected} · {data.disputed + data.crossings.filter(e => !e.reviewed).length} for review</summary>
     <History items={data.items} />
+    {data.readbacks?.length > 0 && <details><summary>Pending receipts found on sheet · {data.readbacks.length}</summary>
+      <p>These IDs already matched the sheet on a later read. Each line shows the latest confirmation on this PC. No extra copy was sent.</p>
+      <Table name="receipt confirmations" columns={['Receipt','Symbol','Read started','Retry']} rows={data.readbacks.map(([id, symbol, at, retry]) => [id, symbol, new Date(at).toISOString(), retry])} />
+    </details>}
     {data.crossings.map(e => <div key={e.id} className={e.reviewed ? 'ms-note' : 'ms-warn'}>
       <b>Concurrent corrections · {e.reviewed ? 'Reviewed' : 'Compare both versions'}</b>
       <p>This PC · {wording(e.local)} · {e.local?.id}</p>

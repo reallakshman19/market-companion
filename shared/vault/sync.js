@@ -60,8 +60,9 @@ export function createSync({ log, google, reconcileLocal, onRows = () => {}, now
     const aliases = reconcileLocal?.(seen.rows, held) ?? 0;
     const matched = [...met].filter(each => mine.has(each) && !held.has(each) && !altered.some(a => a.mine.id === each));
     const pending = new Set(log.unsent().map(row => row.id));
-    const recovered = matched.filter(each => pending.has(each)).length;
-    log.sent(matched);
+    const found = matched.filter(each => pending.has(each));
+    const recovered = found.length;
+    log.sent(matched, { found, started, retries });
     // What came in is taken into the book first, so that a trade both sides have is known before anything goes out.
     if (fresh.length) {
       if (log.receive) await log.receive(fresh, onRows);

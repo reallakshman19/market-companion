@@ -2,32 +2,8 @@ import React, { useState } from 'react';
 import { dividendReferences, publicTrades, decisionPairs, quarterChecks } from '../../../shared/book/audit.js';
 import { openPackage } from '../../../shared/book/packageReview.js';
 import { fieldWindows, growthCases } from '../../../shared/book/windows.js';
-import { plainColumns, saveRows } from '../exportRows.js';
-
-export function Table({ columns, rows, name }) {
-  return <>
-    <button type="button" disabled={!rows.length} onClick={() => saveRows(name, 'csv', plainColumns(columns), rows)}>Export {name}</button>
-    <div className="study-scroll"><table><thead><tr>{columns.map(c => <th key={c}>{c}</th>)}</tr></thead>
-      <tbody>{rows.slice(0, 100).map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}>{v ?? '—'}</td>)}</tr>)}</tbody>
-    </table></div>
-    {rows.length > 100 && <p>Showing 100 rows. Export includes all {rows.length}.</p>}
-  </>;
-}
-
-function LocalFile({ label, accept, parse, children }) {
-  const [state, set] = useState({});
-  return <>
-    <label>{label} <input type="file" accept={accept} disabled={state.busy} onChange={async e => {
-      const file = e.target.files[0];
-      if (!file) return;
-      set({ busy: true });
-      try { set({ result: await parse(file) }); } catch (error) { set({ error: error.message }); }
-    }} /></label>
-    {state.busy && <p>Checking locally…</p>}
-    {state.error && <p role="alert" className="ms-warn">{state.error}</p>}
-    {state.result && children(state.result)}
-  </>;
-}
+import { Table, LocalFile } from './ReviewTable.jsx';
+import { FilingReview, DailyCoverage } from './ReviewFiles.jsx';
 
 const money = n => n == null ? null : (n / 100).toFixed(2);
 function Trace({ data }) {
@@ -86,7 +62,7 @@ export function EvidenceReview() {
 }
 
 export function GrowthReview() {
-  return <><details><summary>Compare four filed EPS values</summary>
+  return <><FilingReview /><details><summary>Compare four filed EPS values</summary>
     <p>Use one company, diluted EPS and up to two decimals. CSV columns are quarter (YYYY-MM-DD), provider, filed and source (URL). Gaps show filed minus provider in rupees.</p>
     <LocalFile label="Filed quarters CSV" accept=".csv" parse={async f => quarterChecks(await f.text())}>{rows =>
       <Table name="quarter differences" columns={['Quarter','Provider','Filed','Gap','Result','Source']} rows={rows} />
@@ -100,7 +76,7 @@ export function GrowthReview() {
 }
 
 export function FieldReview({ days }) {
-  return <><details><summary>Compare dated decisions</summary>
+  return <><DailyCoverage days={days} /><details><summary>Compare dated decisions</summary>
     <p>CSV columns are symbol, before, after, from, to and receipt. Use ISO dates and one reference per pair. Only ordered observations in the elapsed window qualify.</p>
     <LocalFile key={days[0]?.day} label="Paired decisions CSV" accept=".csv" parse={async f => decisionPairs(await f.text(), days)}>{rows =>
       <Table name="decision pairs" columns={['Window','Symbol','Before','After','From','To','Receipt','Result']} rows={rows} />

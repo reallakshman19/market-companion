@@ -80,7 +80,15 @@ export function createDeskLog(store) {
         if (project(rows)?.then) throw new Error('Desktop receipt projection must finish in the same transaction');
       });
     },
-    sent(ids) { store.together(() => { for (const id of ids) store.run('UPDATE book_log SET sent=1 WHERE id=? AND sent=0', id); }); },
+    sent(ids, match) {
+      store.together(() => {
+        for (const id of ids) store.run('UPDATE book_log SET sent=1 WHERE id=? AND sent=0', id);
+        // Keep proof of a prior write even when the next append is interrupted again.
+        for (const id of match?.found ?? []) store.putDoc('bookReadback', id, {
+          receipt: id, at: match.started, retries: match.retries,
+        });
+      });
+    },
     resend: () => store.run('UPDATE book_log SET sent=0'),
     state: () => store.doc('vault', 'state') ?? {}, setState(patch) { const { savedAt: _, ...old } = store.doc('vault', 'state') ?? {}; store.putDoc('vault', 'state', { ...old, ...patch }); },
   };
@@ -256,7 +264,9 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
         id: e.id, local: byId.get(e.local), incoming: byId.get(e.incoming), active: active.get(e.root)?.id,
         reviewed: Boolean(e.reviewed),
       }));
-      return { ...summary, crossings, archivedAliases: store.get("SELECT count(*) AS n FROM docs WHERE kind='localAlias'").n, missing: missingProjections(store, rows, state) };
+      const readbacks = store.docs('bookReadback').filter(r => byId.has(r.receipt)).map(r =>
+        [r.receipt, byId.get(r.receipt)?.name, r.at, r.retries]);
+      return { ...summary, crossings, readbacks, archivedAliases: store.get("SELECT count(*) AS n FROM docs WHERE kind='localAlias'").n, missing: missingProjections(store, rows, state) };
     },
     reviewEdit(id) {
       const edit = typeof id === 'string' && store.doc('crossingEdit', id);

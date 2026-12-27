@@ -1,3 +1,4 @@
+import { BrokerPreview } from './ReviewFiles.jsx';
 import { EvidenceReview, PublicReview } from './Evidence.jsx';
 import { StatementCheck } from './Review.jsx';
 import { Grid } from './Continuity.jsx';
@@ -34,7 +35,7 @@ export function ImportFile({ accounts, onClose }) {
   const lists = seen?.lists, extras = lists ? [[lists.stocks, 'stock'], [lists.funds, 'fund'], [lists.others, 'currency pair or coin', 'currency pairs and coins'], [lists.notes, 'note']].filter(([count]) => count).map(item => plural(...item)) : [], nothing = seen && !seen.fresh && !extras.length && !seen.contracts?.fresh;
   const accountField = <label>Account <input type="text" maxLength={40} defaultValue={options.account} onBlur={event => { if (event.target.value !== options.account) change({ account: event.target.value }); }} /></label>, about = seen?.statement;
   return <Dialog title="Import trades" wide onClose={onClose}>
-    <EvidenceReview /><PublicReview />
+    <BrokerPreview /><EvidenceReview /><PublicReview />
     <p>Takes your broker&apos;s tradebook as Excel or CSV, the mutual fund statement of CAMS and KFintech, a contract note, or the monthly statement of NSDL or CDSL as PDF, and the files from Settings &gt; Market records. Nothing is kept until you say so.</p>
     <details><summary>How to get your trades from Zerodha</summary><ol className="mb-steps"><li>In Zerodha Console, open <strong>Reports &gt; Tradebook</strong>.</li><li>Choose the segment, for example <strong>Equity</strong>, or <strong>Futures &amp; Options</strong>, and at most 365 days. Get one file for each year since you started.</li><li>Download it as <strong>CSV</strong> or <strong>XLSX</strong>, and choose the files here one by one, the oldest first. Trades that are already here are skipped.</li></ol></details>
     <details><summary>How to get all your mutual funds in one file</summary><ol className="mb-steps"><li>Open <strong>camsonline.com</strong> and find the consolidated account statement of CAMS and KFintech.</li><li>Choose <strong>Detailed</strong>, a period that starts before your first purchase, and <strong>with zero balance folios</strong>.</li><li>Enter the email address your funds have, and choose a password for the file.</li><li>The PDF comes by email. Choose it here.</li></ol></details>
