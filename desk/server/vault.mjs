@@ -193,7 +193,7 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
   let timer = null, soon = null;
   const quietly = options => run(options).catch(error => say('Market_Vault: ' + key.hide(error.message)));
   return {
-    /** Once a minute, and once a day every line of the sheet. A change here goes out after a few seconds. */
+    /** Read the Book once a minute. Periodically verify the canonical Drive file. A change here goes out after a few seconds. */
     start() { const turn = () => quietly({ whole: clock.now() - (log.state().wholeAt ?? 0) > 20 * 3_600_000 }); timer = setInterval(turn, 60_000); timer.unref?.(); turn(); },
     end() { clearInterval(timer); clearTimeout(soon); },
     changed() { if (record() && timer && key.status().ready) { clearTimeout(soon); soon = setTimeout(quietly, 3_000); soon.unref?.(); } },

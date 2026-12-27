@@ -14,7 +14,7 @@ const letterOf = index => (index > 25 ? String.fromCharCode(64 + Math.floor(inde
 export function createSync({ log, google, onRows = () => {}, now = Date.now }) {
   let running = null, prepared = null;
   /** On another sheet every row has to go out again. */
-  function turnTo(id) { if (log.state().sheet !== id) { log.resend(); log.setState({ sheet: id, lines: 0, lastId: '', headings: null, altered: [], gone: [] }); } return id; }
+  function turnTo(id) { if (log.state().sheet !== id) { log.resend(); log.setState({ sheet: id, wholeAt: 0, lines: 0, lastId: '', headings: null, altered: [], gone: [] }); } return id; }
   // Two devices that start at the same moment can both make a sheet. The oldest is the one that counts.
   async function start() { const found = await google.find(); if (found) return turnTo(found); const made = await google.create(); return turnTo(await google.find() ?? made); }
   const sheetId = async () => log.state().sheet ?? start();
@@ -44,8 +44,9 @@ export function createSync({ log, google, onRows = () => {}, now = Date.now }) {
     const held = new Set(review.map(row => row.id));
     for (const { line: _, ...row } of seen.rows) {
       if (held.has(row.id)) { met.add(row.id); continue; }
+      if (met.has(row.id)) continue;
       const kept = mine.get(row.id); met.add(row.id);
-      if (!kept) { if (!fresh.some(item => item.id === row.id)) fresh.push(row); }
+      if (!kept) fresh.push(row);
       else if (kept.made !== row.made || kept.replaces !== row.replaces || sayingOf(kept) !== sayingOf(row)) altered.push({ mine: kept, theirs: row });
     }
     const unresolved = [...new Map(review.map(row => [JSON.stringify(row), row])).values()];
@@ -56,8 +57,9 @@ export function createSync({ log, google, onRows = () => {}, now = Date.now }) {
     if (fresh.length) { log.add(fresh, true); await onRows(fresh); }
     // On a full look, a row that was there once and isn't any more was deleted by hand.
     const gone = [...mine.values()].filter(row => row.sent && !met.has(row.id) && !held.has(row.id));
+    // A Book read does not verify which Drive file is canonical. Keep the periodic identity check due.
     log.setState({ headings: seen.headings, lines: seen.lines, lastId: seen.rows.at(-1)?.id ?? '',
-      altered: altered.map(item => item.mine.id), gone: gone.map(row => row.id), wholeAt: now() });
+      altered: altered.map(item => item.mine.id), gone: gone.map(row => row.id), ...(whole ? { wholeAt: now() } : {}) });
     const waiting = log.unsent().filter(row => !held.has(row.id));
     for (let at = 0; at < waiting.length; at += BATCH) { const part = waiting.slice(at, at + BATCH); await google.append(id, 'book', part, seen.headings); log.sent(part.map(row => row.id)); }
     log.setState({ at: now(), error: null });
