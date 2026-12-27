@@ -60,7 +60,7 @@ export function marketDay(store, clock, selected, holdings) {
     totals[close > was ? 'up' : close < was ? 'down' : 'flat']++;
     const group = row?.group || 'Unclassified', values = sectors.get(group) ?? [];
     values.push(100 * (close / was - 1)); sectors.set(group, values);
-    if (held) impact.push({ symbol, qty: held.qty, close, was, change: held.qty * (close - was) });
+    if (held) impact.push({ key, symbol, qty: held.qty, close, was, change: held.qty * (close - was) });
   }
   for (const [key, x] of current?.inputs ?? []) {
     if (!owned.has(key)) continue;

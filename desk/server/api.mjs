@@ -1,3 +1,4 @@
+import { personalRoutes } from './personal.mjs';
 import { dropHolding } from './restore.mjs';
 import { statement, changedRanks, movementHistory } from './continuity.mjs';
 import { validDay as validResearchDate } from '../../shared/rank/facts.js';
@@ -263,6 +264,7 @@ export function createApi(app) {
       const { result, trades } = portfolio.auditLots(account);
       return risk(store, clock, portfolio.overview(account).holdings, result, days, trades);
     },
+    ...personalRoutes(app),
     'GET /companion/day': ({ query }) => marketDay(store, clock, query.get('date'), portfolio.overview(null).holdings),
     'GET /companion/positions': ({ query }) => {
       const account = accountOf(query), { result, trades } = portfolio.auditLots(account);
