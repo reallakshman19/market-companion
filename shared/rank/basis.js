@@ -29,3 +29,12 @@ export function reviewBasis(row, input, tolerance) {
   const other = amount(input.displayGrowth);
   return { warning, close: bar?.close, aligned, results, profit, growthGap: profit != null && other != null ? profit - other : null };
 }
+
+export function growthBridge(input) {
+  const aligned = ['Currency', 'Period', 'Scope'].every(k =>
+    input['first' + k]?.trim() && input['first' + k].trim().toUpperCase() === input['second' + k]?.trim().toUpperCase());
+  const first = calculate('profit3y', [positive(input.startProfit), positive(input.endProfit)]);
+  const second = calculate('profit3y', [positive(input.altStart), positive(input.altEnd)]);
+  const gap = aligned && first != null && second != null ? second - first : null;
+  return { second, gap };
+}

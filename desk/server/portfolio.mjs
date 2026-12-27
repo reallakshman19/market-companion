@@ -1,4 +1,5 @@
 /** Your holdings: the trade book, today's worth, returns, tax, imports and the dividends you may have missed. */
+import { importTotals } from './checks.mjs';
 import { createHash } from 'node:crypto';
 import { calcXirr } from '../../shared/math/xirrSolver.js';
 import { formatDay } from '../../web/ui/format.js';
@@ -341,7 +342,7 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
   /** The columns you once chose for a broker's layout, by its headings. */
   const layoutId = headers => 'l' + createHash('sha256').update(headers.join('\n').toLowerCase()).digest('hex').slice(0, 24);
   /** Holds the file while you look at it. Nothing is kept until you say so. */
-  function open(name, text, account) { upload = { id: String(clock.now()), name: cleanText(name, 120) || 'File', ...readFile(name, text) }; const kept = upload.what === 'csv' && store.doc('file-columns', layoutId(upload.headers)); if (kept) { upload.map = kept.map; upload.order = kept.order; upload.remembered = true; } return preview({ id: upload.id, account }); }
+  function open(name, text, account, charges, join) { upload = { id: String(clock.now()), name: cleanText(name, 120) || 'File', ...readFile(name, text) }; const kept = upload.what === 'csv' && store.doc('file-columns', layoutId(upload.headers)); if (kept) { upload.map = kept.map; upload.order = kept.order; upload.remembered = true; } return preview({ id: upload.id, account, charges, join }); }
   function planned(options) {
     if (upload?.id !== String(options.id)) refuse('Choose the file again');
     const counts = new Map(), looks = new Map(), pool = rows(); for (const row of pool) counts.set(same(row), (counts.get(same(row)) ?? 0) + 1);
@@ -375,7 +376,7 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
   function preview(options) {
     const { list, bad, contracts: found } = planned(options), others = found.length ? contracts.look(found) : null; if (others) bad.push(...others.bad); const fresh = list.filter(row => !row.held), after = replay([...rows(), ...fresh.map((row, at) => ({ ...row, id: 'new-' + at }))].sort((a, b) => a.day - b.day || a.seq - b.seq)), before = new Set(book().problems.map(item => item.id));
     return {
-      id: upload.id, name: upload.name, what: upload.what, accounts: [...new Set(list.map(row => row.account))], rows: list.slice(0, 300), count: list.length, fresh: fresh.length, held: list.length - fresh.length, similarAccounts: [...new Set(fresh.flatMap(row => row.similarAccounts))], twins: [...new Set(list.filter(row => row.twin).map(row => row.twin))], unknown: [...new Set(list.filter(row => row.unknown).map(row => row.said))], bad: bad.filter(row => !row.quiet).slice(0, 60), left: bad.filter(row => !row.quiet).length, short: after.problems.filter(item => !before.has(item.id)).map(item => item.text).slice(0, 20),
+      totals: importTotals(list), id: upload.id, name: upload.name, what: upload.what, accounts: [...new Set(list.map(row => row.account))], rows: list.slice(0, 300), count: list.length, fresh: fresh.length, held: list.length - fresh.length, similarAccounts: [...new Set(fresh.flatMap(row => row.similarAccounts))], twins: [...new Set(list.filter(row => row.twin).map(row => row.twin))], unknown: [...new Set(list.filter(row => row.unknown).map(row => row.said))], bad: bad.filter(row => !row.quiet).slice(0, 60), left: bad.filter(row => !row.quiet).length, short: after.problems.filter(item => !before.has(item.id)).map(item => item.text).slice(0, 20),
       ...(others ? { contracts: { fresh: others.fresh.length, held: others.held } } : {}), ...(upload.what === 'csv' ? { headers: upload.headers, map: { ...upload.map, ...options.map }, order: options.order ?? upload.order, sample: upload.table[0], remembered: Boolean(upload.remembered) } : {}), ...(upload.what === 'lists' ? { lists: { stocks: upload.lists.stocks?.length ?? 0, funds: upload.lists.funds?.length ?? 0, notes: Object.keys(upload.lists.notes ?? {}).length, others: [...(upload.lists.pairs ?? []), ...(upload.lists.coins ?? [])].length, cashPlan: Boolean(upload.lists.cashPlan) } } : {}), prices: upload.prices?.length ?? 0, ...(upload.what === 'statement' ? { statement: upload.about } : upload.what === 'note' ? { contract: upload.about } : {}),
     };
   }

@@ -1,3 +1,5 @@
+import { Actions, Definitions } from './Actions.jsx';
+import { saveRows, plainColumns } from '../exportRows.js';
 import React, { useState } from 'react';
 import { useMarketB } from '../context.js';
 import { useData, useDoc, saveDoc } from '../client.js';
@@ -35,12 +37,14 @@ export function BasisCheck({ row, input, set }) {
     <div className="mb-tools">{[['startProfit', 'Starting annual profit'], ['endProfit', 'Annual profit three years later'], ['displayGrowth', 'Published growth %'], ['periodNote', 'Periods, units and adjustments']].map(([key, label]) =>
       <label key={key}>{label} <input type={key === 'periodNote' ? 'text' : 'number'} step="any" value={input[key] ?? ''} onChange={set(key)} /></label>)}</div>
     <p>Fiscal CAGR {n(check.profit)}% · difference {n(check.growthGap)} percentage points. Use equal annual windows and the same profit definition.</p>
+    <Definitions input={input} set={set} />
   </details>;
 }
 
 export function CashAudit({ account }) {
   const state = useData('/research/statement?account=' + encodeURIComponent(account || ''), { on: 'trades' });
   return <Loaded state={state} what="account statement">{d => <>
+    <Actions events={d.actions} />
     <p>Amounts in rupees. Transaction fees include charges deducted from dividends. Net dividends already include that deduction. Balance checks use unrounded amounts.</p>
     <Grid headings={['Account', 'Transaction fees', 'Separate fees', 'Net dividends', 'Rebuilt cash', 'Ledger gap', 'Coverage']} rows={d.rows.map(a =>
       [a.name, money(a.fees), money(a.charges), money(a.income), money(a.balance), money(a.delta),
@@ -59,23 +63,31 @@ export function Movers({ list, day }) {
     <label>Sessions to compare <input type="number" min="2" max="60" value={days} onChange={e => set(e.target.value)} /></label>
     <p>Choose 2–60 sessions. Ranks use each day’s signed price change on the present list. Positive steps mean a higher place. Missing pairs remain blank. This replay creates no decision records.</p>
     {valid && <Loaded state={state} what="movement history">{d =>
+      <><button type="button" onClick={() => saveRows('price-replay', 'csv',
+        plainColumns(['List', 'Symbol', 'Key', 'Close date', 'Move %', 'Place', 'Rank change']),
+        d.rows.flatMap(r => r.moves.map(m => [list, r.symbol, r.key, m.date, m.move, m.place, m.change])))}>
+        Export price replay</button>
       <Grid headings={['Symbol', ...d.dates]} rows={d.rows.map(r => [r.symbol, ...r.moves.map(m => !m.place ? '—' :
-        '#' + m.place + (m.change == null ? '' : ' (' + (m.change > 0 ? '+' : '') + m.change + ')'))])} />}</Loaded>}
+        '#' + m.place + (m.change == null ? '' : ' (' + (m.change > 0 ? '+' : '') + m.change + ')'))])} /></>}</Loaded>}
   </details>;
 }
 
 export function CompareRuns({ runs }) {
   const [from, setFrom] = useState(''), [to, setTo] = useState('');
+  const closes = [...new Map([...runs].sort((a, b) => a.sequence - b.sequence).map(r => [r.day, r])).values()].sort((a, b) => a.day.localeCompare(b.day));
   const earlier = runs.find(r => r.run === from), later = runs.find(r => r.run === to);
   const valid = earlier && later && earlier.sequence < later.sequence;
   const state = useData(valid ? '/research/changes?before=' + encodeURIComponent(from) + '&after=' + encodeURIComponent(to) : null);
   const pick = (name, value, set) => <label>{name} <select value={value} onChange={e => set(e.target.value)}><option value="">Choose version</option>
     {runs.map(r => <option key={r.run} value={r.run}>{r.sequence} · {r.day}</option>)}</select></label>;
   if (runs.length < 2) return <p>Two saved versions are needed to display changes.</p>;
-  return <><div className="mb-tools">{pick('Earlier ranking', from, setFrom)}{pick('Later ranking', to, setTo)}</div>
+  return <><p>{closes.length} distinct closes · latest captured version per close</p>
+    <div className="mb-tools">{closes.slice(1).map((r, i) => <button type="button" key={r.run}
+      onClick={() => { setFrom(closes[i].run); setTo(r.run); }}>{closes[i].day} → {r.day}</button>)}</div>
+    <div className="mb-tools">{pick('Earlier ranking', from, setFrom)}{pick('Later ranking', to, setTo)}</div>
     {earlier && later && !valid && <p>Choose the earlier version first.</p>}
     {valid && <Loaded state={state} what="ranking changes">{d => <>
-      <p>{d.before === d.after ? 'Same close, different captures' : d.before + ' → ' + d.after} · {d.changes.length} changes</p>
+      <p>{d.before === d.after ? 'Same close, different captures' : d.before + ' → ' + d.after} · {d.changes.length} changes · {d.transitions} rank moves among ranked names · {d.added} new coverage · {d.removed} dropped · {d.eligibility} eligibility changes</p>
       <Grid headings={['Symbol', 'From', 'To', 'Points change', 'Reason']} rows={d.changes.map(r => [r.symbol, r.from, r.to, n(r.delta), r.reason])} />
     </>}</Loaded>}</>;
 }

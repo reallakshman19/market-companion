@@ -34,7 +34,7 @@ export const isExact = lot => lot.cost !== null && (lot.level ?? 'day') === 'day
 const units = value => Number(value.toFixed(4)).toLocaleString('en-IN', { maximumFractionDigits: 4 });
 
 /** Rows must come in order. */
-export function replay(rows) {
+export function replay(rows, observe) {
   const book = new Map(), accounts = new Map(), sales = [], dividends = [], problems = [], openings = [], lists = new Map();
   // One list can name a holding more than once, for example with two purchases. Together they say what was held.
   for (const row of rows) if (row.kind === 'hold') { const id = [row.account, row.key, row.day].join('\n'); if (!lists.has(id)) lists.set(id, []); lists.get(id).push(row); }
@@ -84,6 +84,7 @@ export function replay(rows) {
       else { const more = item.qty * row.qty; item.lots.push({ id: row.id, day, qty: more, cost: 0 }); item.qty += more; item.steps.push({ day, times: 1 + row.qty }); }
     }
     if (item.qty < TINY) { item.qty = 0; item.cost = 0; item.lots = []; }
+    if (typeof observe === "function") observe(row, item);
   }
   return { holdings: [...book.values()], accounts: [...accounts.values()], sales, dividends, problems, openings };
 }

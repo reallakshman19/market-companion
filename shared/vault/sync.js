@@ -57,7 +57,10 @@ export function createSync({ log, google, onRows = () => {}, now = Date.now }) {
     const unresolved = [...new Map(review.map(row => [JSON.stringify(row), row])).values()];
     log.setState({ review: unresolved });
     for (const row of unresolved) held.add(row.id);
-    log.sent([...met].filter(each => mine.has(each) && !held.has(each)));
+    const matched = [...met].filter(each => mine.has(each) && !held.has(each) && !altered.some(a => a.mine.id === each));
+    const pending = new Set(log.unsent().map(row => row.id));
+    const recovered = matched.filter(each => pending.has(each)).length;
+    log.sent(matched);
     // What came in is taken into the book first, so that a trade both sides have is known before anything goes out.
     if (fresh.length) {
       if (log.receive) await log.receive(fresh, onRows);
@@ -68,10 +71,10 @@ export function createSync({ log, google, onRows = () => {}, now = Date.now }) {
     // A Book read does not verify which Drive file is canonical. Keep the periodic identity check due.
     log.setState({ headings: seen.headings, lines: seen.lines, lastId: seen.rows.at(-1)?.id ?? '',
       altered: altered.map(item => item.mine.id), gone: gone.map(row => row.id), ...(whole ? { wholeAt: now() } : {}) });
-    const waiting = log.unsent().filter(row => !held.has(row.id));
+    const waiting = log.unsent().filter(row => !held.has(row.id) && !met.has(row.id));
     for (let at = 0; at < waiting.length; at += BATCH) { const part = waiting.slice(at, at + BATCH); phase('Sending', part.length); await google.append(id, 'book', part, seen.headings); log.sent(part.map(row => row.id)); }
     const at = now();
-    log.setState({ at, exchange: { phase: 'Complete', started, retries, pending: 0 }, receipt: { at, came: fresh.length, went: waiting.length }, error: null });
+    log.setState({ at, exchange: { phase: 'Complete', started, retries, pending: 0 }, receipt: { at, recovered, came: fresh.length, went: waiting.length }, error: null });
     return { review: unresolved.length, came: fresh.length, went: waiting.length, altered: altered.length, gone: gone.length };
   }
   return {

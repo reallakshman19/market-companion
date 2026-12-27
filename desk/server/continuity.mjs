@@ -1,3 +1,4 @@
+import { actionHistory } from './checks.mjs';
 import { dayNumber, dayText, latestPriceSession, addDays, hasPriceSession } from './clock.mjs';
 import { compareSessions } from './companion.mjs';
 import { snapshotOf } from './decisions.mjs';
@@ -27,13 +28,20 @@ export function statement(trades, ledger) {
     return { name: account.name, lines, fees, charges, income, unknown, funded: account.funded,
       balance: account.funded ? balance : null, delta: account.funded ? balance - account.cash : null };
   });
-  return { rows, warnings: ledger.problems };
+  return { rows, actions: actionHistory(trades), warnings: ledger.problems };
 }
 
 export function changedRanks(store, before, after) {
   const a = snapshotOf(store, before), b = snapshotOf(store, after);
   if (a.sequence >= b.sequence) throw Object.assign(new Error('Choose an earlier version first'), { status: 400 });
-  return { before: a.day, after: b.day, changes: compareSessions(a, b) };
+  const changes = compareSessions(a, b);
+  const ranked = x => Number.isFinite(x) && x > 0;
+  return { before: a.day, after: b.day, changes,
+    added: changes.filter(r => r.reason === 'New coverage').length,
+    removed: changes.filter(r => r.reason === 'No longer covered').length,
+    eligibility: changes.filter(r => ranked(r.from) !== ranked(r.to)).length,
+    transitions: changes.filter(r => ranked(r.from) && ranked(r.to) && r.from !== r.to).length };
+
 }
 
 /** A price-only replay on the current list. Never writes to saved decision history. */

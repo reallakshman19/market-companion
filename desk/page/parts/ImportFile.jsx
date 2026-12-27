@@ -1,3 +1,4 @@
+import { Grid } from './Continuity.jsx';
 import React, { useState } from 'react';
 import { reload, reloadAll, send } from '../client.js';
 import { useMarketB } from '../context.js';
@@ -20,9 +21,9 @@ const COLUMNS = [
 
 /** Shows what a file holds before anything is kept. */
 export function ImportFile({ accounts, onClose }) {
-  const { notify, go } = useMarketB(), [seen, setSeen] = useState(null), [problem, setProblem] = useState(null), [busy, setBusy] = useState(false), [locked, setLocked] = useState(null), [options, setOptions] = useState({ account: accounts[0] ?? 'Main', join: true, charges: 'none' });
+  const { notify, go } = useMarketB(), [seen, setSeen] = useState(null), [problem, setProblem] = useState(null), [busy, setBusy] = useState(false), [locked, setLocked] = useState(null), [options, setOptions] = useState({ account: accounts[0] ?? 'Main', join: true, charges: 'unknown' });
   const work = (promise, then) => { setBusy(true); setProblem(null); promise.then(then, setProblem).finally(() => setBusy(false)); };
-  const openAs = (file, text, account = options.account) => { if (account !== options.account) setOptions({ ...options, account }); return send('/portfolio/open', { name: file.name, text, account }); };
+  const openAs = (file, text, account = options.account) => { if (account !== options.account) setOptions({ ...options, account }); return send('/portfolio/open', { name: file.name, text, account, charges: options.charges, join: options.join }); };
   /** A statement is opened here. Its password is used once and forgotten. */
   const statement = (file, password) => work(file.arrayBuffer().then(bytes => readStatement(bytes, password)).then(found => { if (found.demat) { offerOwn(found); onClose(); go({ tab: 'portfolio', sub: 'own' }); return null; } return openAs(file, JSON.stringify(found), found.broker && (accounts.includes(found.broker) || (accounts.length < 2 && options.account === 'Main' && !accounts.includes('Main'))) ? found.broker : undefined); }, error => { if (error.needsPassword) setLocked(file); throw error; }), result => { if (result) { setLocked(null); setSeen(result); } });
   const choose = event => { const file = event.target.files[0]; if (!file) return; setSeen(null); setLocked(null); if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') statement(file); else work((/\.xlsx?$/i.test(file.name) ? file.arrayBuffer().then(readXlsx).then(toCsv) : file.text()).then(text => openAs(file, text)), setSeen); };
@@ -56,6 +57,12 @@ export function ImportFile({ accounts, onClose }) {
       {seen.unknown.length > 0 && <p className="ms-warn">No source knows {seen.unknown.slice(0, 6).join(', ')}{seen.unknown.length > 6 ? ` and ${seen.unknown.length - 6} more` : ''}. {seen.unknown.length === 1 ? 'It comes in by name, and you can say later what it is.' : 'They come in by name, and you can say later what they are.'}</p>}
       {seen.short.length > 0 && <details open={seen.short.length < 4}><summary className="ms-warn">{plural(seen.short.length, 'sale has', 'sales have')} too few units before {seen.short.length === 1 ? 'it' : 'them'}. An earlier purchase, a bonus or a split is not in this file</summary><ul>{seen.short.map(text => <li key={text}>{text}</li>)}</ul></details>}
       {seen.left > 0 && <details><summary>{plural(seen.left, 'line')} left out</summary><ul>{seen.bad.map(row => <li key={row.row}>Line {row.row}: {row.why}</li>)}</ul></details>}
+      {!!seen.totals?.length && <details open><summary>Statement totals by account</summary>
+        <p>Signed rupees before booking. Missing fees leave the net open. Review short sales and excluded lines separately.</p>
+        <Grid headings={['Account', 'Entry', 'Status', 'Lines', 'Entries', 'Gross', 'Known fees', 'Missing fees', 'Net']}
+          rows={seen.totals.map(t => [t.account, t.kind, t.held ? 'Held' : 'New', t.lines, t.entries,
+            t.gross == null ? '—' : formatNumber(t.gross, 2), formatNumber(t.fees, 2), t.missing, t.net == null ? '—' : formatNumber(t.net, 2)])} />
+      </details>}
       {seen.rows.length > 0 ? <div className="mb-short"><Table label="What the file holds" file="import-preview" columns={COLUMNS} rows={seen.rows.map((row, index) => ({ ...row, id: undefined, holding: row.key, key: String(index) }))} toneOf={row => (row.unknown ? 'notice' : undefined)} /></div> : !extras.length && !seen.contracts && <Quiet>No trades in it.</Quiet>}
       {seen.count > seen.rows.length && <p className="ms-source">The first {seen.rows.length} of {seen.count}.</p>}
       <div className="mb-tools"><button type="button" disabled={busy || nothing} onClick={take}>{nothing ? 'Everything is here already' : seen.fresh || seen.contracts?.fresh ? `Add ${plural(seen.fresh + (seen.contracts?.fresh ?? 0), 'row')}` : 'Add these'}</button><button type="button" onClick={onClose}>Cancel</button></div>
