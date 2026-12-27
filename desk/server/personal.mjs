@@ -1,3 +1,5 @@
+import {issuerMention} from '../../shared/rank/context.js';
+import { reviewFacts } from './reviewFacts.mjs';
 import { randomUUID } from 'node:crypto';
 import { COMPANIES, companiesIn } from '../../db-jobs/public/jobs/words/match.js';
 import { validDay } from '../../shared/rank/facts.js';
@@ -27,7 +29,7 @@ export function matchStories(items, holdings) {
   }
   for (const item of items) {
     if (!item.title || !/^https?:\/\//i.test(item.url)) continue;
-    const direct = new Set(), related = new Set(), names = new Set(item.companies);
+    const direct = new Set(), related = new Set(), names = new Set([...item.companies].filter(s=>issuerMention(s,item.title)));
     for (const name of names) {
       if (symbols.has(name)) direct.add(symbols.get(name));
       for (const key of peers.get(sectors.get(name)) ?? []) related.add(key);
@@ -80,7 +82,7 @@ export function personalBrief({store,clock,portfolio}) {
     const latest = notes.find(n => n.key === h.key);
     if (latest?.due && latest.due <= today) h.flags.push('Journal review due');
   }
-  return { today,day:daily.day,last:daily.last,book,notes, ...coverage(store,today,book), performance:follow(store, clock) };
+  return { facts:reviewFacts(store,today),today,day:daily.day,last:daily.last,book,notes, ...coverage(store,today,book), performance:follow(store, clock) };
 }
 
 export function personalRoutes(app) {
@@ -95,8 +97,14 @@ export function personalRoutes(app) {
       if (due && !validDay(due)) bad('Check the review date.');
       const source = clean(body.source);
       if (source && (!/^https?:\/\//i.test(source) || source.length>2048)) bad('Use an HTTP or HTTPS source link.');
-      return store.putDoc('investmentMemo', randomUUID(), {key:h.key, symbol:h.symbol || h.name, day:clock.today(),
-        qty:h.qty, price:h.price, thesis, risk, reason, due, source});
+      const reference=clean(body.reference),when=clean(body.when)||clock.today();
+      if(!validDay(when)||when>clock.today())bad('Choose a valid decision date through today.');
+      if(reference&&when!==clock.today())bad('Use the current date for a linked snapshot.');
+      if(reference&&(!reference.startsWith(h.symbol+'-')||reference.length>150))bad('Choose evidence for this holding.');
+      const prior=body.parent?store.docs('investmentMemo').find(n=>n.id===body.parent&&n.key===h.key):null;
+      if(body.parent&&(!prior||prior.day>when))bad('Check the earlier decision.');
+      return store.putDoc('investmentMemo', randomUUID(), {key:h.key, symbol:h.symbol || h.name, day:when, recorded:clock.today(),reference,parent:prior?.id,
+        qty:when===clock.today()?h.qty:null, price:when===clock.today()?h.price:null, thesis, risk, reason, due, source});
     },
     'POST /personal/replay': ({body}) => {
       const h = position(body.key);

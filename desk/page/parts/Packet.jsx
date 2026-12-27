@@ -10,13 +10,18 @@ function download(p,type){
   a.href=URL.createObjectURL(new Blob([encode(p,type)],{type:'text/plain;charset=utf-8'}));
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-export function Packet({d,h,index,amounts,story,list,setList}) {
+export function Packet({d,h,index,amounts,story,list,setList,attach}) {
   const [selected,pick]=useState(''),[values,set]=useState({}),[problem,warn]=useState(''),[reply,paste]=useState('');
+  const [second,compare]=useState('');
+  const choices=[...new Set([...list,...(d.facts??[])].map(x=>x.symbol))];
   const symbol=h?.symbol||selected;
   const packet=useMemo(()=>build(d,h,list,symbol,index,amounts,scenarios.map(n=>[n,...['EPS growth %','Exit P/E'].map(k=>{
     const v=values[symbol+n+k];return v?Number(v):null;
   })]),story),[d,h,list,symbol,index,amounts,values,story]);
   const {company,metrics,peers,sector}=packet.analysis;
+  const facts=d.facts?.find(g=>g.symbol===symbol);
+  let other,secondError;
+  try {if(second)other=assess(packet,second);}catch(e){secondError=e.message;}
   let checked,error;
   try {if(reply)checked=assess(packet,reply);}catch(e){error=e.message;}
   return <section>
@@ -28,13 +33,21 @@ export function Packet({d,h,index,amounts,story,list,setList}) {
       catch(err){warn(err.message);setList([]);pick('');}
     }}/></label>
     {!h&&<label>Financial focus <select value={symbol} onChange={e=>pick(e.target.value)}>
-      <option value="">Portfolio news and closes</option>{list.map(x=><option key={x.symbol}>{x.symbol}</option>)}
+      <option value="">Portfolio news and closes</option>{choices.map(x=><option key={x}>{x}</option>)}
     </select></label>}</div>
     {problem&&<p role="alert">{problem}</p>}
     <details><summary>Statement format and limitations</summary>
       <p>Import a JSON array with symbol, day (YYYY-MM-DD), price, eps (trailing), book (per share), source and quote URLs, and years keyed by March year. Use numeric values in ₹ crore, per-share ₹ or percentages. Omit missing annual fields. Use null for missing eps or book. Compare companies on the same reporting basis.</p>
       <p>Annual fields include Sales, Net Profit, EPS in Rs, Total Assets, Equity Capital, Reserves, Borrowings, Operating Profit, Interest, Profit before tax, Cash from Operating Activity and Free Cash Flow.</p>
     </details>
+    {facts&&<details><summary>{facts.items.length} local Facts · {facts.excluded} review notices</summary>
+      <p>Read from the local ledger after sync. Confirm source dates and definitions before combining these with imported statements.</p>
+      <Table name="dated facts" columns={['Record','Field','Value','Unit','Day','URL']} rows={facts.items.map(f=>[f.id,f.name,f.value,f.unit,f.date,f.source])}/>
+    </details>}
+    {company?.quarters && (packet.analysis.bridge?<details open><summary>Four-quarter EPS comparison</summary>
+      <p>Quarter sum ₹{packet.analysis.bridge.total.toFixed(3)} · imported trailing EPS ₹{company.eps??'—'} · quarterly P/E {packet.analysis.bridge.pe?.toFixed(3)??'—'}. Confirm dilution, bonus adjustments and currency. Neither series overwrites the other.</p>
+      <Table name="quarterly comparison" columns={['End','EPS ₹','Source']} rows={packet.analysis.bridge.rows.map(r=>[r.end,r.eps,r.source])}/>
+    </details>:<p>Quarter series incomplete or incompatible. Use four consecutive INR quarter ends and HTTPS sources.</p>)}
     {!company?<p>No financial series selected for this scope. Select a company to include its ratios.</p>:<>
       <p>{sector||'Sector unavailable'} · {company.day} · {Object.keys(company.years).length} annual periods · <a href={company.source}>Statements</a> · <a href={company.quote}>Quote basis</a> · Peers {peers.map(p=>p.symbol).join(', ')||'unavailable'}</p>
       <p>One-year scenarios · trailing EPS × (1 + growth / 100) × exit multiple. Enter both assumptions to calculate.</p>
@@ -45,10 +58,10 @@ export function Packet({d,h,index,amounts,story,list,setList}) {
         <Table name="financial measures" columns={['ID','Value','Unit','Basis']} rows={metrics.map(m=>[m.id,m.value,m.unit,m.formula])}/>
       </details>
     </>}
-    <p>{packet.sentiment.map(s=>s.relation+' · '+s.events+' events · mean tone '+(s.meanTone?.toFixed(2)??'unavailable')).join(' / ')}</p>
+    <p>{packet.sentiment.map(s=>s.relation+' · '+s.events+' events · context '+(s.direction?.toFixed(2)??'—')+' · mean tone '+(s.meanTone?.toFixed(2)??'unavailable')).join(' / ')}</p>
     <details><summary>{packet.news.length} events · {d.dates}/30 source days · headline tone</summary>
-      <p>Keyword tone from −3 to +3. Ambiguous and neutral headlines can both score zero. Grouped articles share one mean vote.</p>
-      <Table name="event sources" columns={['ID','Date','Relation','Tone','Sources','Headline','URL']} rows={packet.news.map(n=>[n.id,n.day,n.relation,n.tone,n.sources.length,n.sources[0].title,n.sources[0].url])}/>
+      <p>Context rules mark mixed signals zero. Compare with assistant interpretations below. Screening only. Keyword tone from −3 to +3. Ambiguous and neutral headlines can both score zero. Grouped articles share one mean vote.</p>
+      <Table name="event sources" columns={['ID','Date','Relation','Context','Tone','Sources','Headline','URL']} rows={packet.news.map(n=>[n.id,n.day,n.relation,n.signal,n.tone,n.sources.length,n.sources[0].title,n.sources[0].url])}/>
     </details>
     <p>{packet.run} · {packet.workflow} · {amounts?'Includes position sizes':'Position sizes excluded'}</p>
     <div className="mb-tools">{['json','md','csv','txt'].map(t=><button key={t} onClick={()=>download(packet,t)}>Save {t.toUpperCase()}</button>)}</div>
@@ -56,7 +69,16 @@ export function Packet({d,h,index,amounts,story,list,setList}) {
     <h3>Check research response</h3>
     <p>Paste JSON matching the exported reply format. Values are checked against this snapshot. Source accuracy, interpretations and prior knowledge require review. Nothing is added to your trading record.</p>
     <textarea aria-label="Assistant JSON" rows={5} value={reply} onChange={e=>paste(e.target.value)}/>
+    {h&&<button onClick={()=>attach({run:packet.run,workflow:packet.workflow,url:story?.url||''})}>Link snapshot to journal</button>}
     {error&&<p role="alert">{error}</p>}
+    {checked?.events.length>0&&<Table name="context review" columns={['Event','Relation','Rule','Assistant','Reason · unverified','Source']} rows={checked.events}/>}
+    <details><summary>Compare a second assistant</summary>
+      <textarea aria-label="Second assistant JSON" rows={4} value={second} onChange={e=>compare(e.target.value)}/>
+      {secondError&&<p role="alert">{secondError}</p>}
+      {other&&<Table name="second checks" columns={['Reference','Claim','Record','Check']} rows={other.rows}/>}
+      {checked&&other&&<><Table name="interpretations" columns={['Field','First · unverified','Second · unverified']} rows={checked.notes.map(([k,v],i)=>[k,v,other.notes[i][1]])}/>
+        <Table name="event differences" columns={['Event','First','Second']} rows={[...new Set([...checked.events,...other.events].map(r=>r[0]))].map(id=>[id,checked.events.find(r=>r[0]===id)?.[3],other.events.find(r=>r[0]===id)?.[3]])}/></>}
+    </details>
     {checked&&<><Table name="claim checks" columns={['Reference','Claim','Record','Check']} rows={checked.rows}/>
       {checked.notes.map(([key,value])=><p key={key}><b>{key} · unverified</b> {value}</p>)}</>}
   </section>;

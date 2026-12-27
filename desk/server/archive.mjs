@@ -1,3 +1,4 @@
+import {issuerMention} from '../../shared/rank/context.js';
 import { events } from '../../shared/rank/events.js';
 /**
  * News for the ranking: the days of Market_DB, the public archive, kept here for good. Where a day is missing there, the headlines
@@ -43,7 +44,7 @@ export function createArchive({ store, clock, health, fetchImpl = fetch }) {
     for (const row of events(rows)) {
       const seen=new Set();
       for (const symbol of new Set(row.companies)) {
-        if (!groups.has(symbol)) continue;
+        if (!groups.has(symbol)||!issuerMention(symbol,row.title)) continue;
         (bySymbol.get(symbol) ?? bySymbol.set(symbol, []).get(symbol)).push(row);
         const group=groups.get(symbol);
         if (seen.has(group)) continue;

@@ -67,7 +67,7 @@ function News({d,h,open}) {
   </>;
 }
 
-function Research({d,h,story,list,setList}) {
+function Research({d,h,story,list,setList,attach}) {
   const [index,pick]=useState(0),[amounts,allow]=useState(false),[copied,notice]=useState('');
   const text=researchText(d,index,h,amounts,story);
   return <>
@@ -77,11 +77,11 @@ function Research({d,h,story,list,setList}) {
     <p>Preview for an external assistant. The text includes company names and up to three links. Journal notes are excluded. Nothing is sent automatically.</p>
     <textarea readOnly aria-label="Research draft" rows="10" value={text}/>
     <button onClick={async()=>{try {await navigator.clipboard.writeText(text);notice('Copied');} catch {notice('Select the text above to copy.');}}}>Copy research draft</button> {copied}
-    <Packet {...{d,h,index,amounts,story,list,setList}}/>
+    <Packet {...{d,h,index,amounts,story,list,setList,attach}}/>
   </>;
 }
 
-function Journal({d,h}) {
+function Journal({d,h,snapshot,attach}) {
   const [status,set]=useState(''), [busy,wait]=useState(false);
   const [since,from]=useState('');
   const list=d.notes.filter(n=>!h||n.key===h.key);
@@ -98,14 +98,21 @@ function Journal({d,h}) {
   return <>
     {h ? <form onSubmit={submit}>
       <p>Append a dated decision or review for {h.symbol}. Entries stay in the desktop database and do not create trades.</p>
+      {snapshot&&<p>Research · {snapshot.workflow} · {snapshot.run} · save the exported package for later inspection. <button type="button" onClick={()=>attach(null)}>Detach snapshot</button></p>}
+      <input type="hidden" name="reference" value={snapshot?.run||''}/>
+      <label>Decision date <input type="date" max={d.today} name="when" defaultValue={d.today}/></label>
+      <label>Follow up on <select name="parent"><option value="">New decision</option>{list.map(n=><option key={n.id} value={n.id}>{n.day} · {n.reason}</option>)}</select></label>
       <label>Decision <input required name="reason" maxLength={2000}/></label>
       <label>Investment rationale <textarea required name="thesis" maxLength={2000}/></label>
       <label>Risk or reason to reconsider <textarea required name="risk" maxLength={2000}/></label>
-      <div className="mb-tools"><label>Review date <input type="date" name="due"/></label><label>Evidence URL <input type="url" name="source"/></label>
+      <div className="mb-tools"><label>Review date <input type="date" name="due"/></label><label>Evidence URL <input type="url" name="source" defaultValue={snapshot?.url||''}/></label>
         <button disabled={busy}>Save journal entry</button> <span role="status">{status}</span></div>
     </form> : <p>Select a holding to add a decision. All saved entries, including previous holdings, appear here.</p>}
     <p>{list.length} saved entries</p>
     {list.map(n=><article key={n.id}><b>{n.day} · {n.symbol} · {n.reason}</b>
+      {n.reference&&<p>Evidence · {n.reference}</p>}
+      {n.recorded&&n.recorded!==n.day&&<p>Retrospective · recorded {n.recorded}, no historical position assumed</p>}
+      {n.parent&&<p>Follow-up to {list.find(p=>p.id===n.parent)?.reason}</p>}
       <p>{n.thesis}</p><p>Risk · {n.risk}</p><small>{fmt(n.qty)} units · mark {money(n.price)} {n.due && ' · Review '+n.due}</small>
       {n.source && <> · {link({title:'Source',url:n.source})}</>}</article>)}
     {h && anchor && <details><summary>Subsequent company news · {updates.length}</summary>
@@ -149,6 +156,7 @@ function Performance({d,h}) {
 export function Personal() {
   const {data:d,error}=useData('/personal',{on:'trades vault world'});
   const [tab,show]=useState(0), [key,choose]=useState(''), [story,select]=useState(null);
+  const [snapshot,remember]=useState(null);
   const [list,setList]=useState([]);
   if (!d) return <p>{error?.message || 'Preparing your investment review…'}</p>;
   const h=d.book.find(r=>r.key===key);
@@ -159,6 +167,6 @@ export function Personal() {
     <div className="mb-tools">{tabs.map((t,i)=><button key={t} aria-pressed={i===tab} onClick={()=>open(i,i===0?'':key)}>{t}</button>)}
       {tab!==0 && <label>Holding <select value={h?.key || ''} onChange={e=>open(tab,e.target.value)}><option value="">All holdings</option>
         {d.book.map(r=><option key={r.key} value={r.key}>{r.symbol}</option>)}</select></label>}</div>
-    <View key={tab+key} d={d} h={h} open={open} story={story} list={list} setList={setList}/>
+    <View snapshot={snapshot?.key===key?snapshot:null} attach={ref=>{remember(ref?{...ref,key}:null);show(3);}} key={tab+key+(tab===3?snapshot?.run:0)} d={d} h={h} open={open} story={story} list={list} setList={setList}/>
   </section>;
 }

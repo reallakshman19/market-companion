@@ -1,0 +1,41 @@
+// Triage only. Never promote a headline to verified financial evidence.
+export function direction(title){
+  const t=title.toLowerCase();
+  const uncertain=/\?|stocks? to watch|stocks? in news|gainers and losers|price today|to consider|board meeting|dividend date|results date|passes away|dies at|obituary|technical analysis|record date|death of|chairman emeritus|tribute|remembering|ex-dividend|share price live|fd rates?|deposit rates?|appoints|new cfo|steps? down|resigns?|demerger|stock split|tweak|revises?|clarifies|stake sale|amalgamation|changes? in|allotment|raises? funds|expir(y|es)|price hike|hike prices|monthly update/.test(t);
+  const down=/\b(falls?|falls? out|decline[sd]?|drop[sp]?|dips?|slips?|low|lows|plunges?|tumbles?|crash\w*|slides?|losers?|loses?|loss|weakness|underperform\w*|sell|selloff|downgrade\w*|slump\w*|down|cuts? target|bearish|penalt\w*|fine[sd]?|fraud|defaults?|disruption|outage|affected|fire|probe|irregularities|recall|cyber\w*|hack\w*|breach|threat\w*|warning|warns|hit by|delays?|shortfall|reject\w*|tax demand|gst demand|risk[s]?|under pressure|raids?|evasion|lawsuit|accident|suspends?|suspended)\b/.test(t);
+  const up=/\b(wins?|bags?|secured?|secures|awarded|lands?)\b.*\b(deal|contracts?|orders?|project|bid)|\b(bullish|boost\w*|jump\w*|gain\w*|grows?|growth|rise[sn]?|rall\w*|rebound\w*|surge\w*|up|higher|record high|new high\w*|hits? high|soars?|zooms?|beats?|buys?|top picks?|upgrad\w*|outperform\w*|upsid\w*|approval|nod|clears?|launch\w*|expands?|expansion|partnership|partners?|collaborat\w*|ties up|joins hands|signs?|ink[s]?|bagged|turnaround|restores?|order win|raises? target|recommend\w*|optimis\w*|breakout|breakthrough|strong debut)\b/.test(t);
+  if(uncertain||up===down)return 0;
+  return up?1:-1;
+}
+
+export function quarterBridge(x){
+  const q=x?.quarters;
+  if(!Array.isArray(q)||q.length!==4)return null;
+  const serial=q.map(r=>{
+    if(!r||!/^\d{4}-(03-31|06-30|09-30|12-31)$/.test(r.end)||r.end>x.day||
+      !Number.isFinite(r.eps)||!/^https:\/\//.test(r.source)||r.currency!=='INR')return NaN;
+    return Number(r.end.slice(0,4))*4+Number(r.end.slice(5,7))/3;
+  });
+  if(!serial.every((s,i)=>s===serial[0]+i))return null;
+  const total=q.reduce((n,r)=>n+r.eps,0);
+  return {rows:q,total,pe:total>0?x.price/total:null,gap:Number.isFinite(x.eps)?total-x.eps:null};
+}
+
+export function contextReview(p,r){
+  const rows=r.events??[];
+  if(!Array.isArray(rows))throw Error('Expected an events array');
+  const seen=new Set();
+  return rows.map(v=>{
+    const event=p.news.find(n=>n.id===v?.id);
+    if(!event||seen.has(v.id)||![-1,0,1].includes(v.direction)||typeof v.reason!=='string'||!v.reason.trim())
+      throw Error('Check event ID, duplicate, direction or rationale');
+    seen.add(v.id);
+    return [event.id,event.relation,event.signal,v.direction,v.reason,event.sources[0].url];
+  });
+}
+
+export function issuerMention(symbol,title){
+  if(symbol==='TCS'&&!/tata consultancy/i.test(title)&&/\bTCS (return|filing|collection)|\bTDS (?:and|&) TCS\b|tax collected at source/i.test(title))return false;
+  if(symbol==='ITC'&&!/ITC (?:ltd|limited|hotels|shares)/i.test(title)&&/input tax credit|(?:allows?|denies|claims?) ITC (?:to|on|for)\b/i.test(title))return false;
+  return true;
+}
