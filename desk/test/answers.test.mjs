@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { checkAnswer, citedIn, figuresIn, readPasted, sinceThen } from '../../shared/rank/answers.js';
+import { FIGURES } from '../../shared/rank/facts.js';
+import { measuresFor } from '../../shared/rank/formula.js';
+import { toLookUp } from '../../shared/rank/lookup.js';
 import { homeFolder } from '../server/config.mjs';
-import { EVENING, SETUP, setupFor, TOP3, withoutSheet } from '../../shared/vault/kit.js';
+import { EVENING, LOOKUP, SETUP, setupFor, TOP3, withoutSheet } from '../../shared/vault/kit.js';
 import { CLIENT, madeUpGoogle, SECRET } from './madeUpGoogle.mjs';
 import { program } from './program.mjs';
 
@@ -26,7 +29,11 @@ test('a pasted answer, and the way a suggestion went', () => {
   const skill = fs.readFileSync(new URL('../../assistant-kit/market-vault/SKILL.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n'); assert.ok(skill.includes(SETUP), 'the skill and the text to copy say the same');
   const sheet = 'https://docs.google.com/spreadsheets/d/made-up/edit', links = setupFor(sheet); assert.ok(links.startsWith(SETUP) && links.includes('exactly this one: ' + sheet)); assert.ok(!/null|undefined|docs\.google/.test(setupFor())); for (const file of ['README.md', 'news/latest.json', 'companies/INFY.md', 'mood/market.csv', 'official/latest.json']) assert.ok(setupFor().includes('/Market_DB/main/' + file), file);
   assert.match(fs.readFileSync(new URL('../start-here.txt', import.meta.url), 'utf8'), /LOCALAPPDATA%\\Market_B\b/); assert.ok(homeFolder({ LOCALAPPDATA: 'C:' }, 'win32').endsWith('Market_B'), 'the guide names the folder that is used');
-  for (const text of [SETUP, TOP3, EVENING]) assert.ok(text.length > 100 && !/[₹$]|\bRs\b/.test(text));
+  // The daily task names exactly the figures that bring a company to a place, for a bank and for the others.
+  const group = start => LOOKUP.split('\n').find(line => line.includes(start)).split(start)[1].split('; ').map(name => name.trim()), every = group('Every company: ');
+  for (const [money, start] of [[false, 'not a bank or lender: '], [true, 'it is a bank or lender: ']]) assert.deepEqual([...every, ...group(start)].sort(), toLookUp({ missing: measuresFor(money).filter(item => ['business', 'price'].includes(item.part) || /^(?:Promoters|Foreign)/.test(item.name)).map(item => item.name), money }).first.sort());
+  assert.ok([...every, ...group('not a bank or lender: '), ...group('it is a bank or lender: ')].every(name => FIGURES[name]));
+  for (const text of [SETUP, TOP3, EVENING, LOOKUP]) assert.ok(text.length > 100 && !/[₹$]|\bRs\b/.test(text));
 });
 test('ten questions: each answer from the program\'s own list passes, each planted figure is caught, on every path', async t => {
   const google = madeUpGoogle(), { app, ask } = await program(t, { google }); for (const [key, qty] of [['NSE_EQ|INE009A01021', 10], ['NSE_EQ|INE062A01020', 5], ['NSE_EQ|INE467B01029', 7]]) await ask('/trades', { kind: 'buy', key, day: '2026-02-20', qty, price: 1000, account: 'Main' });
