@@ -1,3 +1,4 @@
+import { PeerView } from '../parts/Insights.jsx';
 import { Calculation, Research, Rationale } from './Research.jsx';
 import React, { useState } from 'react';
 import { RankingRuns, Support } from './RankingRuns.jsx';
@@ -55,6 +56,7 @@ function View({ data }) {
     <Box title="Ranking"><p>Expected close {formatDay(data.day, now)}. Check the date used for each share.</p><Facts items={[['With a place', formatNumber(ranked.length, 0)], ['Too little data', formatNumber(without.length, 0)], ['Company accounts', data.figures ? formatNumber(data.figures, 0) : 'none'], ['News', `${data.newsDays} of 30 days`], ['Announcements', data.announcedSince ? `since ${formatDay(new Date(data.announcedSince + 19_800_000).toISOString().slice(0, 10), now)}` : 'not read yet']]} />
       {!data.figures && <p className="ms-note">Company accounts come from Upstox, and there is no token. Until then only companies whose figures are in the tab Facts get a place.</p>}
       <div className="mb-tools"><button type="button" disabled={busy} onClick={count}>{busy ? 'Counting' : 'Count again'}</button><button type="button" onClick={() => setAdding('')}>+ Add a fact</button></div></Box>
+    <PeerView />
     <RankingRuns today={today} data={data} onOpen={setOpen} />
     <div className="mb-beside"><End title="Highest totals" rows={data.buy.map(id => by.get(id))} top onOpen={setOpen} empty={ranked.length ? `Nothing has ${data.weights.sell} points or more.` : 'No company has enough data yet.'} /><End title={`What you hold, below ${data.weights.sell}`} rows={data.sell.map(id => by.get(id))} onOpen={setOpen} empty={ranked.some(row => row.held) ? 'Nothing you hold is below the line.' : 'No company you hold has enough data yet.'} /></div>
     {waits.length > 0 && <Box title="Facts that wait for you"><ul className="mb-waits">{waits.map(item => <li key={item.id}><strong>{item.name}</strong>, {item.field}: {String(item.value)}. It {item.why}. <Page link={item.link}>Open the page</Page> <button type="button" onClick={() => send('/facts/trust', { id: item.id }).then(() => reload(PATH))}>It is right</button></li>)}</ul></Box>}

@@ -3,8 +3,8 @@ import { follow } from './follow.mjs';
 import { readFacts } from '../../shared/rank/facts.js';
 
 /** Counts only. A date entered by a researcher is not evidence of when this PC synced. */
-export function observations(store, clock, start) {
-  const today = clock.today();
+export function observations(store, clock, start, through = clock.today()) {
+  const today = through;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !Number.isFinite(Date.parse(start)) ||
       addDays(start, 0) !== start || start > today) {
     throw Object.assign(new Error('Choose a real start date through today.'), { status: 400 });

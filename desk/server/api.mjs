@@ -1,3 +1,4 @@
+import { universe, watch, risk, journal } from './research.mjs';
 /** What the page can ask for. Everything is under /api/mb/v1 and needs the sign-in cookie. */
 import { marketDay, positions } from './companion.mjs';
 import { observations } from './observations.mjs';
@@ -237,6 +238,15 @@ export function createApi(app) {
     'GET /inbox': () => app.vault.look(),
     'POST /inbox/check': ({ body }) => app.vault.check(body.id, body.change ?? {}),
     'POST /inbox': ({ body }) => app.vault.decide({ add: (body.add ?? []).map(String), leave: (body.leave ?? []).map(String), costs: (body.costs ?? []).map(String), changes: body.changes ?? {} }),
+    'GET /research/peers': () => universe(store),
+    'GET /research/watch': ({ query }) => watch(store, clock, idOf(query.get('list')), query.get('day'), Number(query.get('threshold'))),
+    'GET /research/journal': ({ query }) => journal(store, clock, query.get('start'), String(query.get('symbol') || '').slice(0, 60)),
+    'GET /research/risk': ({ query }) => {
+      const account = accountOf(query), days = Number(query.get('days'));
+      if (!Number.isInteger(days) || days < 1 || days > 36500) fail('Enter a lookback of 1 to 36500 days');
+      const { result, trades } = portfolio.auditLots(account);
+      return risk(store, clock, portfolio.overview(account).holdings, result, days, trades);
+    },
     'GET /companion/day': ({ query }) => marketDay(store, clock, query.get('date'), portfolio.overview(null).holdings),
     'GET /companion/positions': ({ query }) => {
       const account = accountOf(query), { result, trades } = portfolio.auditLots(account);
