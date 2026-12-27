@@ -30,3 +30,17 @@ test('a Sunday observation cannot use a Friday or future close as entry', t => {
   const earlier = read('NSE_EQ|INE467B01029', Date.parse('2025-11-05T12:00:00Z'), 'sell');
   assert.ok(earlier.periods.every(p => p.status === 'missing' && p.missing.length === 4 && !p.move));
 });
+
+test('the 8 November 2026 Muhurat close counts for entry and maturity without a regular Sunday opening', t => {
+  const db = createStore(':memory:');
+  t.after(() => db.close());
+  const read = outcomeReader(db, clock);
+  const entry = read('NSE_EQ|INE467B01029', Date.parse('2026-11-06T13:00:00Z'), 'buy');
+  assert.equal(entry.start, 20261108);
+  const year = read('NSE_EQ|INE467B01029', Date.parse('2025-11-06T13:00:00Z'), 'buy');
+  assert.equal(year.periods[3].end, 20261108);
+  assert.equal(year.periods[3].status, 'missing');
+  assert.equal(clock.isTradingDay('2026-11-08'), false);
+  const morning = createClock({ now: () => Date.parse('2026-11-09T01:00:00Z') });
+  assert.equal(observations(db, morning, '2026-11-08').sessions, 1);
+});

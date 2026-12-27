@@ -1,4 +1,4 @@
-import { addDays, istDate } from './clock.mjs';
+import { addDays, hasPriceSession, istDate, latestPriceSession } from './clock.mjs';
 import { follow } from './follow.mjs';
 import { readFacts } from '../../shared/rank/facts.js';
 
@@ -9,10 +9,10 @@ export function observations(store, clock, start) {
       addDays(start, 0) !== start || start > today) {
     throw Object.assign(new Error('Choose a real start date through today.'), { status: 400 });
   }
-  const days = new Map();
+  const days = new Map(), latest = latestPriceSession(clock);
   for (let day = start; day <= today; day = addDays(day, 1)) {
-    const session = clock.isTradingDay(day);
-    days.set(day, { day, session, completed: session && day <= clock.latestClose(),
+    const session = hasPriceSession(clock, day);
+    days.set(day, { day, session, completed: session && day <= latest,
       attempts: 0, failures: 0, runs: 0, close: null, facts: 0, usable: 0, companies: 0, answers: 0 });
   }
   for (const job of store.docs('jobReceipt')) {

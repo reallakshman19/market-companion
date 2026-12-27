@@ -1,5 +1,5 @@
 import { addMonths } from './calc/tax.mjs';
-import { dayNumber, dayText, istDate } from './clock.mjs';
+import { addDays, dayNumber, dayText, firstPriceSession, istDate, latestPriceSession } from './clock.mjs';
 import { sinceThen, SPANS } from '../../shared/rank/answers.js';
 
 /** Freeze one independent decision per issuer, direction and assistant per day. */
@@ -40,7 +40,7 @@ export function follow(store, clock) {
 }
 
 export function outcomeReader(store, clock) {
-  const latest = dayNumber(clock.latestClose());
+  const latest = dayNumber(latestPriceSession(clock));
   // Only exact endpoint closes are needed, even for a long local history.
   const quotes = new Map();
   function point(key, day) {
@@ -51,10 +51,10 @@ export function outcomeReader(store, clock) {
   }
   const index = 'NSE_INDEX|Nifty 50';
   return (key, captured, side) => {
-    const start = dayNumber(clock.nextTradingDay(istDate(captured)));
+    const start = dayNumber(firstPriceSession(clock, addDays(istDate(captured), 1)));
     const periods = SPANS.map(([, months]) => {
       const target = dayText(addMonths(start, months));
-      const end = dayNumber(clock.isTradingDay(target) ? target : clock.nextTradingDay(target));
+      const end = dayNumber(firstPriceSession(clock, target));
       const missing = [];
       for (const [label, table] of [['asset', key], ['index', index]]) {
         for (const date of [start, end]) if (date <= latest && !(point(table, date)?.c > 0)) missing.push(label + ' ' + dayText(date));

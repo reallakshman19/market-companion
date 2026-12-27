@@ -61,3 +61,25 @@ export function createClock({ now = Date.now, holidays = () => new Map() } = {})
   };
   return clock;
 }
+
+// Exceptional closing sessions count for price comparisons, even on a Sunday.
+// They never imply that the regular weekday trading timetable applies.
+export function hasPriceSession(clock, day) {
+  return clock.isTradingDay(day) ||
+    Boolean(NSE_CAPITAL_MARKET_CALENDAR_AUTHORITY[day.slice(0, 4)]?.exceptionalSessionDates.includes(day));
+}
+
+export function firstPriceSession(clock, day) {
+  let date = day;
+  while (!hasPriceSession(clock, date)) date = addDays(date, 1);
+  return date;
+}
+
+export function latestPriceSession(clock) {
+  // Special hours vary by year. Wait until the following date before counting one as closed.
+  let date = clock.latestClose();
+  for (let d = addDays(date, 1); d < clock.today(); d = addDays(d, 1)) {
+    if (hasPriceSession(clock, d)) date = d;
+  }
+  return date;
+}
