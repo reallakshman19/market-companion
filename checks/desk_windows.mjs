@@ -2,7 +2,7 @@
  * Market_Desk on a real Windows PC, started the way the owner starts it: run_market_desk.bat, in a fresh copy of this repository.
  * It gets the libraries, builds the page, opens, survives a second start, a crash and a power cut, and keeps what was written.
  * With --folder <folder> it does the same with the extracted download, which has its libraries and page ready.
- * Only for a machine nobody uses, because it writes to %LOCALAPPDATA%\Market_Desk. Elsewhere, --start <command> tries this file itself.
+ * Only for a machine nobody uses, because it writes to %LOCALAPPDATA%\Market_B. Elsewhere, --start <command> tries this file itself.
  */
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
