@@ -1,3 +1,5 @@
+import { Daily } from './Brief.jsx';
+import { Restore } from './Restore.jsx';
 import { Packet } from './Packet.jsx';
 import React, { useState } from 'react';
 import { reload, send, useData } from '../client.js';
@@ -31,6 +33,7 @@ function Briefing({d, open}) {
   return <>
     <div className="mc-cards">{cards.map(([title,big,note,i])=><button key={title} onClick={()=>i===1||i===4 ? open(i) : setFocus(['Price moves',null,'No direct story','Attention'][i])}>
       <span>{title}</span><strong>{big}</strong><small>{note}</small></button>)}</div>
+    <Daily d={d} open={open}/>
     <p>{money(value.length ? value.reduce((s,h)=>s+h.value,0) : null)} marked holdings · {value.length}/{d.book.length} with values, including any estimates. Share movement uses current quantities × closing price difference, excluding transactions, dividends and cash flows.</p>
     {impact.length>0 && <p>Largest contribution by magnitude · <b>{impact[0].symbol}</b> {money(impact[0].impact)} · {fmt(impact[0].qty)} × ({fmt(impact[0].close)} − {fmt(impact[0].last)})</p>}
     {flags.length>0 && <p className="mc-notice">Review · {flags.slice(0,3).map(h=>h.symbol+' — '+h.flags.join(', ')).join(' · ')}{flags.length>3?' · '+(flags.length-3)+' more':''}</p>}
@@ -98,8 +101,9 @@ function Journal({d,h,snapshot,attach}) {
   return <>
     {h ? <form onSubmit={submit}>
       <p>Append a dated decision or review for {h.symbol}. Entries stay in the desktop database and do not create trades.</p>
-      {snapshot&&<p>Research · {snapshot.workflow} · {snapshot.run} · save the exported package for later inspection. <button type="button" onClick={()=>attach(null)}>Detach snapshot</button></p>}
-      <input type="hidden" name="reference" value={snapshot?.run||''}/>
+      {snapshot&&<p>Research · {snapshot.workflow} · {snapshot.run} · {snapshot.id?'Private copy saved locally.':'No local snapshot. Keep the export.'} <button type="button" onClick={()=>attach(null)}>Detach snapshot</button></p>}
+      <input type="hidden" name="snapshotId" value={snapshot?.id||''}/>
+      <input type="hidden" name="reference"  value={snapshot?.run||''}/>
       <label>Decision date <input type="date" max={d.today} name="when" defaultValue={d.today}/></label>
       <label>Follow up on <select name="parent"><option value="">New decision</option>{list.map(n=><option key={n.id} value={n.id}>{n.day} · {n.reason}</option>)}</select></label>
       <label>Decision <input required name="reason" maxLength={2000}/></label>
@@ -110,6 +114,7 @@ function Journal({d,h,snapshot,attach}) {
     </form> : <p>Select a holding to add a decision. All saved entries, including previous holdings, appear here.</p>}
     <p>{list.length} saved entries</p>
     {list.map(n=><article key={n.id}><b>{n.day} · {n.symbol} · {n.reason}</b>
+      {n.snapshotId&&<Restore id={n.snapshotId}/>}
       {n.reference&&<p>Evidence · {n.reference}</p>}
       {n.recorded&&n.recorded!==n.day&&<p>Retrospective · recorded {n.recorded}, no historical position assumed</p>}
       {n.parent&&<p>Follow-up to {list.find(p=>p.id===n.parent)?.reason}</p>}

@@ -39,3 +39,15 @@ export function issuerMention(symbol,title){
   if(symbol==='ITC'&&!/ITC (?:ltd|limited|hotels|shares)/i.test(title)&&/input tax credit|(?:allows?|denies|claims?) ITC (?:to|on|for)\b/i.test(title))return false;
   return true;
 }
+
+export function reconcileEPS(company,bridge){
+  const other=company?.comparison;
+  if(!bridge||!Array.isArray(other)||other.length!==4)return null;
+  const currency=other[0]?.currency;
+  if(!['USD','INR'].includes(currency)||other.some((r,i)=>r?.end!==bridge.rows[i].end||
+    r.currency!==currency||!Number.isFinite(r.eps)||!/^https:\/\/[^/ ]+\//.test(r.source)))return null;
+  const total=other.reduce((s,x)=>s+x.eps,0);
+  const same=currency==='INR';
+  return {currency,total,pe:same&&total>0?company.price/total:null,delta:same?total-bridge.total:null,
+    rows:other.map((r,i)=>[r.end,bridge.rows[i].eps,r.eps,same?+(r.eps-bridge.rows[i].eps).toFixed(6):null,r.source])};
+}

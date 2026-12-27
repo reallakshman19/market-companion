@@ -1,3 +1,4 @@
+import {retention,savedReview} from './retention.mjs';
 import {issuerMention} from '../../shared/rank/context.js';
 import { reviewFacts } from './reviewFacts.mjs';
 import { randomUUID } from 'node:crypto';
@@ -82,13 +83,14 @@ export function personalBrief({store,clock,portfolio}) {
     const latest = notes.find(n => n.key === h.key);
     if (latest?.due && latest.due <= today) h.flags.push('Journal review due');
   }
-  return { facts:reviewFacts(store,today),today,day:daily.day,last:daily.last,book,notes, ...coverage(store,today,book), performance:follow(store, clock) };
+  return { ...savedReview(store),muscat:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Muscat'}).format(clock.now()),facts:reviewFacts(store,today),today,day:daily.day,last:daily.last,book,notes, ...coverage(store,today,book), performance:follow(store, clock) };
 }
 
 export function personalRoutes(app) {
   const {store,clock,portfolio} = app;
   const position = key => portfolio.overview(null).holdings.find(h => h.key === key) ?? bad('Refresh and select a current holding.');
   return {
+    ...retention(store),
     'GET /personal': () => personalBrief(app),
     'POST /personal/note': ({body}) => {
       const h = position(body.key);
@@ -101,9 +103,14 @@ export function personalRoutes(app) {
       if(!validDay(when)||when>clock.today())bad('Choose a valid decision date through today.');
       if(reference&&when!==clock.today())bad('Use the current date for a linked snapshot.');
       if(reference&&(!reference.startsWith(h.symbol+'-')||reference.length>150))bad('Choose evidence for this holding.');
+      const snapshotId=clean(body.snapshotId);
+      if(snapshotId){
+        const saved=store.doc('researchArchive',snapshotId)?.packet;
+        if(!saved||saved.run!==reference||saved.focus!==h.symbol||saved.asOf!==when)bad('Check the linked snapshot date and holding.');
+      }
       const prior=body.parent?store.docs('investmentMemo').find(n=>n.id===body.parent&&n.key===h.key):null;
       if(body.parent&&(!prior||prior.day>when))bad('Check the earlier decision.');
-      return store.putDoc('investmentMemo', randomUUID(), {key:h.key, symbol:h.symbol || h.name, day:when, recorded:clock.today(),reference,parent:prior?.id,
+      return store.putDoc('investmentMemo', randomUUID(), {key:h.key, symbol:h.symbol || h.name, day:when, recorded:clock.today(),reference,snapshotId,parent:prior?.id,
         qty:when===clock.today()?h.qty:null, price:when===clock.today()?h.price:null, thesis, risk, reason, due, source});
     },
     'POST /personal/replay': ({body}) => {
