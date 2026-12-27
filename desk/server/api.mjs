@@ -211,7 +211,7 @@ export function createApi(app) {
 
     'GET /data': () => ({
       sources: health.list(), limits: upstox.limits(), stream: live.status().stream, jobs: jobs.list(), backlog: { ...history.backlog(), ...history.totals() }, companies: companies.backlog(),
-      gaps: history.gaps(60), backups: app.backups(), size: store.size(), room: store.room(), home: app.paths.home, token: tokens.status(),
+      receipts: store.docs('jobReceipt').sort((a, b) => b.started - a.started), gaps: history.gaps(60), backups: app.backups(), size: store.size(), room: store.room(), home: app.paths.home, token: tokens.status(),
     }),
     'POST /jobs/:id/run': async ({ id }) => jobs.runNow(id),
     'POST /fill': async ({ body }) => { const key = keysOf([body.key])[0]; if (!isListed(key)) fail('That has no history to fetch'); await history.fillDays(key, { background: false }); return history.coverage(key); },
@@ -235,8 +235,9 @@ export function createApi(app) {
     'POST /inbox/check': ({ body }) => app.vault.check(body.id, body.change ?? {}),
     'POST /inbox': ({ body }) => app.vault.decide({ add: (body.add ?? []).map(String), leave: (body.leave ?? []).map(String), costs: (body.costs ?? []).map(String), changes: body.changes ?? {} }),
     'GET /ranking': () => app.ranking.view(),
+    'GET /ranking/snapshot': ({ query }) => app.ranking.snapshot(query.get('run') ?? ''),
     'GET /ranking/one': ({ query }) => app.ranking.one(query.get('key') ?? ''),
-    'POST /ranking/run': async () => { await app.ranking.run(); return app.ranking.view(); },
+    'POST /ranking/run': async () => { await app.ranking.run('Manual'); return app.ranking.view(); },
     'POST /ranking/weights': ({ body }) => { app.ranking.setWeights(body); return app.ranking.view(); },
     'GET /answers': () => app.answers.view(),
     'POST /answers': ({ body }) => app.answers.paste({ text: String(body.text ?? '').slice(0, 40_000), by: body.by, question: body.question }),

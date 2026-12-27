@@ -4,7 +4,7 @@
  */
 import { METALS } from '../../web/data/metals.js';
 import { addDays, dayNumber, dayText, HOURS, istDate, istInstant } from './clock.mjs';
-import { dailyStats } from './calc/indicators.mjs';
+import { dailyStats, DAYS_A_YEAR } from './calc/indicators.mjs';
 import { lineStats } from './calc/line.mjs';
 import { isListed } from './live.mjs';
 
@@ -61,6 +61,7 @@ export function createHistory({ store, upstox, clock, book, symbols, second = nu
     }
     last = (await newestDay(key, last, background)) ?? null;
     setCover(key, 'day', { first: first ?? last, last, complete: 1, error: last ? null : 'No prices at this source' });
+    if (last) store.putDoc('closeSource', key, { day: last, provider: 'Upstox', at: clock.now() });
     stats.delete(key);
     return last;
   }
@@ -79,6 +80,7 @@ export function createHistory({ store, upstox, clock, book, symbols, second = nu
       store.putDays(key, rows);
       const last = (await newestDay(key, Math.max(own.last ?? 0, rows.at(-1)?.[0] ?? 0), background)) || null;
       setCover(key, 'day', { first: own.first ?? last, last, complete: 1 });
+      if (last && last > (own.last ?? 0)) store.putDoc('closeSource', key, { day: last, provider: 'Upstox', at: clock.now() });
       stats.delete(key);
       return last;
     } catch (error) {
@@ -100,6 +102,7 @@ export function createHistory({ store, upstox, clock, book, symbols, second = nu
     store.putDays(key, moved || !held.length ? rows : rows.filter(row => row[0] > held.at(-1).day));
     const { first, last } = store.get('SELECT MIN(day) AS first, MAX(day) AS last FROM candles_day WHERE key=?', key), whole = Boolean(own?.complete) && !moved && Boolean(shared);
     setCover(key, 'day', { first, last, complete: whole, error: whole ? null : FROM_NSE });
+    if (last && rows.some(row => row[0] === last)) store.putDoc('closeSource', key, { day: last, provider: 'NSE', at: clock.now() });
     stats.delete(key);
     return last;
   }
@@ -198,6 +201,16 @@ export function createHistory({ store, upstox, clock, book, symbols, second = nu
     return ownStats.get(key).value;
   }
   /** Up to the day before the newest session, which is the day the live prices are compared with. */
+  // Live quotes compare against the prior session. Ranking uses the completed session itself.
+  function closedStats(key, expected = clock.latestClose()) {
+    const cutoff = dayNumber(expected);
+    const bars = store.days(key, 1_300).filter(row => row.day <= cutoff && row.c > 0);
+    if (!bars.length) return null;
+    const result = dailyStats(bars), receipt = store.doc('closeSource', key);
+    const source = receipt?.day === result.day ? receipt : null;
+    return { ...result, high52: result.count >= DAYS_A_YEAR ? result.high52 : null,
+      source: source?.provider, fetched: source?.at };
+  }
   function statsOf(key) {
     if (!isListed(key)) return lineOf(key);
     const session = dayNumber(clock.latestSession());
@@ -246,7 +259,7 @@ export function createHistory({ store, upstox, clock, book, symbols, second = nu
   }
 
   return {
-    days, minutes, fillDays, fillMinutes, statsOf, warm, fillInBackground,
+    days, minutes, fillDays, fillMinutes, statsOf, closedStats, warm, fillInBackground,
     stopBackground() { stopped = true; },
     forget: key => { stats.delete(key); ownStats.delete(key); }, forgetAll: () => { stats.clear(); ownStats.clear(); },
     backlog: () => ({ ...backlog, running }), from: () => from_,

@@ -5,8 +5,8 @@
  * What the sheet has and this device doesn't comes in, and the other way round. A row counts once, by its id,
  * so a lost answer or a second try does no harm.
  */
-import { fromCells, TABS } from './format.js';
-import { sayingOf } from './log.js';
+import { checkHeadings, fromCells, TABS } from './format.js';
+import { conflictingIds, sayingOf, toTrade } from './log.js';
 
 const BATCH = 400;
 const letterOf = index => (index > 25 ? String.fromCharCode(64 + Math.floor(index / 26)) : '') + String.fromCharCode(65 + index % 26);
@@ -38,21 +38,35 @@ export function createSync({ log, google, onRows = () => {}, now = Date.now }) {
     let id = await sheetId(); if (whole) id = await verify(id);
     if (prepared !== id) { await google.prepare(id); prepared = id; }
     const seen = await readBook(id, whole), mine = new Map(log.all().map(row => [row.id, row])), fresh = [], altered = [], met = new Set();
+    const conflicts = conflictingIds([...mine.values(), ...seen.rows]);
+    const repeated = conflictingIds(seen.rows);
+    // A single edited sheet line can still be repaired from the original receipt.
+    for (const id of conflicts) if (!repeated.has(id) && mine.has(id)) altered.push({ mine: mine.get(id) });
+    const disputed = [...mine.values(), ...seen.rows].filter(row => conflicts.has(row.id));
+    const invalid = seen.rows.filter(row => !['about', 'remove', 'leave'].includes(row.act) && !toTrade(row));
+    const review = [...disputed, ...invalid];
+    const held = new Set(review.map(row => row.id));
     for (const { line: _, ...row } of seen.rows) {
+      if (held.has(row.id)) { met.add(row.id); continue; }
       const kept = mine.get(row.id); met.add(row.id);
       if (!kept) { if (!fresh.some(item => item.id === row.id)) fresh.push(row); }
       else if (kept.made !== row.made || kept.replaces !== row.replaces || sayingOf(kept) !== sayingOf(row)) altered.push({ mine: kept, theirs: row });
     }
-    log.sent([...met].filter(each => mine.has(each)));
+    const prior = seen.whole ? [] : log.state().review ?? [];
+    const unresolved = [...new Map([...prior, ...review].map(row => [JSON.stringify(row), row])).values()];
+    log.setState({ review: unresolved });
+    for (const row of unresolved) held.add(row.id);
+    log.sent([...met].filter(each => mine.has(each) && !held.has(each)));
     // What came in is taken into the book first, so that a trade both sides have is known before anything goes out.
     if (fresh.length) { log.add(fresh, true); await onRows(fresh); }
     // On a full look, a row that was there once and isn't any more was deleted by hand.
-    const gone = seen.whole ? [...mine.values()].filter(row => row.sent && !met.has(row.id)) : [];
+    const gone = seen.whole ? [...mine.values()].filter(row => row.sent && !met.has(row.id) && !held.has(row.id)) : [];
     const last = seen.rows.at(-1); log.setState({ headings: seen.headings, lines: seen.lines, ...(last ? { lastId: last.id } : {}), ...(seen.whole ? { altered: altered.map(item => item.mine.id), gone: gone.map(row => row.id), wholeAt: now() } : {}) });
-    const waiting = log.unsent();
+    const waiting = log.unsent().filter(row => !held.has(row.id));
+    if (waiting.length) checkHeadings('book', seen.headings);
     for (let at = 0; at < waiting.length; at += BATCH) { const part = waiting.slice(at, at + BATCH); await google.append(id, 'book', part, seen.headings); log.sent(part.map(row => row.id)); }
     log.setState({ at: now(), error: null });
-    return { came: fresh.length, went: waiting.length, altered: altered.length, gone: gone.length };
+    return { review: unresolved.length, came: fresh.length, went: waiting.length, altered: altered.length, gone: gone.length };
   }
   return {
     /** One at a time. A second call waits for the first and gets the same answer. */
@@ -63,7 +77,7 @@ export function createSync({ log, google, onRows = () => {}, now = Date.now }) {
       const headings = cells[0]; let count = 0;
       for (const each of altered) if (mine.has(each) && at.has(each)) { await google.writeRow(id, 'book', at.get(each), mine.get(each), headings); count += 1; }
       const lost = gone.filter(each => mine.has(each) && !at.has(each)).map(each => mine.get(each)); if (lost.length) { await google.append(id, 'book', lost, headings); count += lost.length; }
-      log.setState({ altered: [], gone: [] }); return count;
+      log.setState({ altered: [], gone: [], review: (log.state().review ?? []).filter(row => !altered.includes(row.id)) }); return count;
     },
     /** The Inbox as it is now, and a word in its State column for the person who looks at the sheet. */
     async inbox() { const id = await sheetId(), cells = await google.read(id, 'inbox'); return cells.length ? (fromCells('inbox', cells, { needs: ['id', 'name'] }) ?? []).map(row => ({ ...row, id: String(row.id) })) : []; },

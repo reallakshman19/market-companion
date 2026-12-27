@@ -32,7 +32,7 @@ function PickFund({ value, onPick }) {
 
 const KINDS = [['stock', 'Stock'], ['fund', 'Fund'], ['gold', 'Gold'], ['cash', 'Cash'], ['other', 'Other']];
 /** One entry. `what` is fixed when it belongs to a holding that is there already. */
-function Entry({ title, what = null, start = {}, onDone, onKeep }) {
+function Entry({ title, what = null, start = {}, onDone, onKeep, correcting = false }) {
   const { now } = useMarketS(), state = useBook(), today = istDate(now);
   const [form, setForm] = useState({ kind: 'stock', act: 'buy', symbol: '', name: '', karat: '22', currency: 'OMR', day: today, qty: '', price: '', charges: '', account: '', ...start }), [problem, setProblem] = useState('');
   const set = change => { setForm({ ...form, ...change }); setProblem(''); }, text = key => ({ value: form[key], onChange: event => set({ [key]: event.target.value }) }), number = { type: 'number', inputMode: 'decimal', min: '0', step: 'any' }, held = form.act === 'hold';
@@ -54,7 +54,7 @@ function Entry({ title, what = null, start = {}, onDone, onKeep }) {
       {!held && <label>Charges, Rs <input {...number} placeholder="if known" {...text('charges')} /></label>}
       <label>Broker <input placeholder="if you like" maxLength={40} {...text('account')} /></label>
     </div>{problem && <p role="alert" className="ms-warn">{problem}</p>}
-    <div className="ms-line"><button type="submit">Add</button><button type="button" onClick={onDone}>Cancel</button></div></form>;
+    <div className="ms-line"><button type="submit">{correcting ? 'Save correction' : 'Add'}</button><button type="button" onClick={onDone}>Cancel</button></div></form>;
 }
 function TypePrice({ row, today, onDone }) {
   const [price, setPrice] = useState('');
@@ -70,8 +70,13 @@ function Detail({ row, trades, onClose }) {
   if (row.key === 'ACCOUNT') return <p className="ms-note">What is left of the money you put into your accounts, after buys and sales.</p>;
   return <div className="ms-stack"><ul className="ms-trades">{mine.map(trade => <li key={trade.uid}><span>{ACTS[trade.kind] ?? trade.kind} {trade.kind === 'dividend' ? rs(trade.price) : many(trade.qty)}{trade.kind !== 'dividend' && trade.price > 0 && !trade.terms && ` at ${formatNumber(trade.price, 2)}`}
       <small>{[trade.kind === 'hold' ? `as of ${formatDay(dayText(trade.day), now)}` : formatDay(dayText(trade.day), now), trade.bought && `bought ${sayWhen(trade.bought)}`, trade.account !== 'Main' && trade.account].filter(Boolean).join(', ')}</small></span>
+      {FORM_ACTS.includes(trade.kind) && !trade.terms && <button type="button" className="ms-plain" onClick={() => setMode({ edit: trade })}>Correct</button>}
       <button type="button" className="ms-plain" onClick={() => { if (window.confirm(`Remove this entry of ${row.name} from ${formatDay(dayText(trade.day), now)}?`)) book.remove(trade.uid); }}>Remove</button></li>)}</ul>
-    {mode === 'trade' ? <Entry title={`New entry for ${row.name}`} what={{ key: row.key, name: mine.at(-1)?.name || row.name, asset: mine[0]?.asset ?? 'other' }} onKeep={book.add} onDone={() => setMode(null)} />
+    {mode?.edit ? <Entry title={'Correct ' + row.name} correcting what={mode.edit}
+      start={{ act: mode.edit.kind, qty: mode.edit.qty, price: mode.edit.price ?? '', charges: mode.edit.charges ?? '',
+        day: dayText(mode.edit.day), account: mode.edit.account, bought: mode.edit.bought }}
+      onKeep={trade => book.change(mode.edit.uid, { ...trade, note: mode.edit.note })} onDone={() => setMode(null)} />
+      : mode === 'trade' ? <Entry title={`New entry for ${row.name}`} what={{ key: row.key, name: mine.at(-1)?.name || row.name, asset: mine[0]?.asset ?? 'other' }} onKeep={book.add} onDone={() => setMode(null)} />
       : mode === 'price' ? <TypePrice row={row} today={istDate(now)} onDone={() => setMode(null)} />
         : <div className="ms-line">{row.kind !== 'DUE' && <button type="button" onClick={() => setMode('trade')}>Add an entry</button>}{(row.group === 'other' || symbol) && <button type="button" onClick={() => setMode('price')}>Type a price</button>}
           {symbol && <button type="button" onClick={() => go({ tab: 'stocks', sub: 'research', key: symbol })}>Open price card</button>}{row.kind === 'FUND' && <button type="button" onClick={() => go({ tab: 'funds', sub: 'find', key: row.key.slice(5) })}>Open fund</button>}<button type="button" onClick={onClose}>Close</button></div>}
@@ -79,6 +84,19 @@ function Detail({ row, trades, onClose }) {
 }
 
 /** Sync, and what it last did. The first press opens Google's window. */
+function RankingSummary({ state }) {
+  return <>
+    {!!state.state.review?.length && <p className="ms-warn">Book review needed · {new Set(state.state.review.map(row => row.id)).size} disputed or invalid IDs. Compare the original receipts before posting.</p>}
+    {!!state.ranking.length && <details className="ms-box"><summary>Last ranking from Desk · {state.ranking.length} names</summary>
+      <p>Ranking sync · {state.rankingAt ? new Date(state.rankingAt).toLocaleString() : 'time unknown'}. Dates below are the closes used.</p>
+      {state.ranking.map((row, index) => <details key={index}>
+        <summary>{row.name} · {row.total} pts · {row.data}% coverage</summary>
+        <p>{row.state} · {row.day || 'No dated close'}</p>
+        <p>{row.for}</p><p>{row.against}</p><p style={{ overflowWrap: 'anywhere' }}>{row.why}</p>
+      </details>)}
+    </details>}
+  </>;
+}
 function SyncBar({ state }) {
   const { now } = useMarketS(), [note, setNote] = useState(null), [sure, setSure] = useState(false), { linked, unsent, busy } = state, at = state.state.at;
   useEffect(() => { void googleKey.prepare(); }, [linked]);
@@ -96,7 +114,7 @@ function Holdings({ itemKey }) {
   const ids = needsOf(trades), read = useMarketItems(ids), all = valueBook({ trades, abouts, sheet, read: id => (ids.includes(id) ? read(id).value : null), today }), { total } = all, rows = group ? all.rows.filter(row => row.group === group) : all.rows;
   const chosen = rows.find(row => row.key === open), detail = chosen && <Detail key={chosen.key} row={chosen} trades={trades} onClose={() => setOpen(null)} />, name = row => (row.kind === 'FUND' ? shortFundName(row.name) : row.name), pick = row => setOpen(row.key === open ? null : row.key);
   return <div className="ms-stack">
-    <SyncBar state={state} />{state.trouble && <p role="alert" className="ms-warn">{state.trouble}</p>}
+    <SyncBar state={state} /><RankingSummary state={state} />{state.trouble && <p role="alert" className="ms-warn">{state.trouble}</p>}
     {all.rows.length + all.loans.length > 0 && <section className="ms-box ms-total"><div><h2>{total.owe > 0 ? 'Net worth, Rs' : 'Worth now, Rs'}</h2><p><strong className="ms-big">{rs(total.net)}</strong></p></div>
       <p>{total.owe > 0 && <>Own {rs(total.own)}<br />Owe {rs(total.owe)}<br /></>}{total.priced} of {total.all} holdings priced{total.gain !== null && <><br />Gain <Change value={total.gain} /></>}</p></section>}
     {all.groups.length > 1 && <section className="ms-box"><ul className="ms-rows ms-groups">{all.groups.map(item => <li key={item.id}><button type="button" aria-pressed={group === item.id} onClick={() => { setOpen(null); setGroup(group === item.id ? null : item.id); }}><span>{item.name}</span><strong className="ms-num">{rs(item.value)}</strong><small className="ms-num">{total.own > 0 ? `${formatNumber(item.value / total.own * 100, 0)}%` : ''}</small></button></li>)}</ul></section>}
@@ -126,6 +144,6 @@ function InboxRow({ row }) {
 }
 function Inbox() {
   const state = useBook();
-  return <div className="ms-stack"><SyncBar state={state} />{state.waiting.length ? <section className="ms-box"><ul className="ms-trades ms-inbox">{state.waiting.map(row => <InboxRow key={row.id} row={row} />)}</ul></section> : <p className="ms-quiet">Nothing is waiting. New trades from an assistant or a mail come here first.</p>}</div>;
+  return <div className="ms-stack"><SyncBar state={state} /><RankingSummary state={state} />{state.waiting.length ? <section className="ms-box"><ul className="ms-trades ms-inbox">{state.waiting.map(row => <InboxRow key={row.id} row={row} />)}</ul></section> : <p className="ms-quiet">Nothing is waiting. New trades from an assistant or a mail come here first.</p>}</div>;
 }
 export default function Portfolio({ sub, itemKey }) { return sub === 'calculators' ? <Calculators itemKey={itemKey} /> : sub === 'inbox' ? <Inbox /> : <Holdings itemKey={itemKey} />; }

@@ -38,7 +38,7 @@ export function createJobs({ store, clock, jobs, log = () => {}, setTimer = setT
   async function doRun(job) {
     const own = state.get(job.id);
     own.running = true;
-    const started = clock.now();
+    const started = clock.now(), due = lastDue(job, started);
     let ok = 1, note = '';
     try { note = String((await job.run()) ?? ''); own.failures = 0; }
     catch (error) {
@@ -50,6 +50,9 @@ export function createJobs({ store, clock, jobs, log = () => {}, setTimer = setT
     if (timer === 'stopped') return null;
     const finished = clock.now();
     try { store.run('INSERT OR REPLACE INTO jobs VALUES (?,?,?,?,?)', job.id, started, finished, ok, note); own.unwritten = null; } catch (error) { own.unwritten = { id: job.id, started, finished, ok, note }; log('Could not record a job: ' + error.message); }
+    try {
+      store.putDoc('jobReceipt', job.id + '-' + started, { job: job.label, due, started, finished, ok });
+    } catch (error) { log('Could not save job history: ' + error.message); }
     onChange(job.id);
     return record(job.id);
   }

@@ -2,11 +2,12 @@
  * The ranking: gathers what is known about each company, and lets the owner's formula count it. Facts come from the tab Facts of
  * the sheet, or are typed here. Prices are closing prices, so the list stands still until the next close or the next fact.
  */
-import { ends, PART_NAMES, rank, rateFund, readWeights, START_WEIGHTS, STORED } from '../../shared/rank/formula.js';
-import { factName, factNumber, FIGURES, HAPPENINGS, pageOf, readFacts } from '../../shared/rank/facts.js';
+import { closeInfo, freezeRun, snapshotOf } from './decisions.mjs';
+import { ends, PART_NAMES, rank, rate, rateFund, readWeights, START_WEIGHTS, STORED } from '../../shared/rank/formula.js';
+import { factName, factNumber, validDay, FIGURES, HAPPENINGS, pageOf, readFacts } from '../../shared/rank/facts.js';
 import { lookUpWords, toLookUp } from '../../shared/rank/lookup.js';
 import { newId } from '../../shared/vault/format.js';
-import { addDays, dayNumber, dayText } from './clock.mjs';
+import { dayNumber, dayText } from './clock.mjs';
 
 const refuse = (message, status = 400) => { throw Object.assign(new Error(message), { status }); }, clean = (text, most) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, most);
 const MONEY = new Set(['Banks', 'Finance']), NEWS_DAYS = 10, SOON = 60, IN_SHEET = 40, WORTH = 10;
@@ -17,7 +18,9 @@ export function createRanking({ store, clock, live, symbols, history, companies,
   const factRows = () => store.all('SELECT * FROM facts ORDER BY id').map(row => ({ ...JSON.parse(row.json), id: row.id, sent: Boolean(row.sent), of: row.isin ?? (row.code ? 'FUND|' + row.code : null) }));
   /** The company or fund a row means, as the ISIN or the fund's key. Null when that isn't clear. */
   function idOf({ name, isin }) {
-    const code = clean(isin, 20).toUpperCase(), words = clean(name, 120), share = symbols.byIsin(code) ?? symbols.bySymbol(words.toUpperCase()); if (share?.isin) return share.isin;
+    const code = clean(isin, 20).toUpperCase(), words = clean(name, 120), named = symbols.bySymbol(words.toUpperCase()), share = symbols.byIsin(code) ?? named;
+    if (code && named?.isin && named.isin !== code) return null;
+    if (share?.isin) return share.isin;
     const key = portfolio.mean({ name: words, isin: code || null, kind: null }).key, found = key && symbols.get(key); return key?.startsWith('FUND|') ? key : found?.isin ?? null;
   }
   const put = (row, sent) => { const of = idOf(row), code = of?.startsWith('FUND|') ? Number(of.slice(5)) : null; store.run('INSERT INTO facts VALUES (?,?,?,?,?) ON CONFLICT DO UPDATE SET isin=excluded.isin,code=excluded.code,json=excluded.json,sent=excluded.sent', row.id, code ? null : of, code, JSON.stringify(row), sent ? 1 : 0); };
@@ -32,7 +35,7 @@ export function createRanking({ store, clock, live, symbols, history, companies,
   }
   function addFact(said) {
     const name = factName(said.field) ?? refuse('Choose a fact from the list'), page = pageOf(said.link) ?? refuse('Enter the address of the page that says so'), day = String(said.day ?? ''), figure = FIGURES[name], value = figure ? factNumber(said.value ?? '') : null;
-    if (!/^\d{4}-\d\d-\d\d$/.test(day) || Number.isNaN(Date.parse(day)) || day > clock.today()) refuse('Enter the date of the fact'); if (figure && value === null) refuse('Enter the figure');
+    if (!/^\d{4}-\d\d-\d\d$/.test(day) || !validDay(day) || day > clock.today()) refuse('Enter the date of the fact'); if (figure && !Number.isFinite(value)) refuse('Enter the figure');
     const of = idOf(said) ?? refuse('No company or fund has that name'), fund = of.startsWith('FUND|'), about = fund ? fundBook.asSymbol(of) : symbols.byIsin(of), row = { made: clock.today(), by: 'pc', name: about?.name ?? clean(said.name, 120), isin: about?.isin ?? '', field: name, value: figure ? value : 'yes', unit: figure?.[1] ?? '', period: clean(said.period, 40), points: figure ? '' : HAPPENINGS[name], link: page.href, day, id: newId('F', clock.now()) };
     put(row, false); later(); onChange(); return row;
   }
@@ -40,61 +43,89 @@ export function createRanking({ store, clock, live, symbols, history, companies,
 
   // ---- counting ----
   let current = null, running = null, again = null;
-  function later() { work.old = true; clearTimeout(again); again = setTimeout(() => run().catch(error => log('Ranking: ' + error.message)), 4_000); again.unref?.(); }
+  function later() { work.old = true; clearTimeout(again); again = setTimeout(() => run('Facts changed').catch(error => log('Ranking: ' + error.message)), 4_000); again.unref?.(); }
   /** Lots that count as long-term within two months: selling a few weeks later can save tax. */
   function taxNotes() { const out = new Map(); for (const lot of portfolio.tax(null).open) if (!lot.long && lot.turns && lot.gain > 0 && lot.days <= SOON) { const own = out.get(lot.key) ?? { qty: 0, day: lot.turns }; own.qty += lot.qty; own.day = Math.max(own.day, lot.turns); out.set(lot.key, own); } return new Map([...out].map(([key, { qty, day }]) => [key, `${Number(qty.toFixed(3))} units turn long-term by ${dayText(day)}`])); }
-  async function work() {
+  async function work(trigger) {
     const facts = new Map(), notes = [], today = clock.today(), rows = factRows(), okay = trusted(), said = weights(); for (const row of rows) { if (!row.of) { notes.push({ id: row.id, name: row.name, field: row.field, value: row.value, link: row.link, why: 'names no company or fund that is known here', waits: false }); continue; } (facts.get(row.of) ?? facts.set(row.of, []).get(row.of)).push(row); }
     const tones = archive.tones(), marks = announcements.marks(), groups = new Map(archive.companies.map(row => [row.symbol, row.group])), holdings = portfolio.overview(null).holdings, held = new Set(holdings.map(item => item.key)), shares = new Map();
     for (const share of [...archive.companies.map(row => symbols.bySymbol(row.symbol)), ...holdings.filter(item => item.asset === 'share').map(item => symbols.get(item.key)), ...[...facts.keys()].map(of => symbols.byIsin(of))]) if (share?.isin?.startsWith('INE') && share.segment === 'NSE_EQ') shares.set(share.key, share);
-    await history.warm([...shares.keys()]); const news = tones.days >= NEWS_DAYS, tax = taxNotes();
+    const expected = clock.latestClose(), news = tones.days >= NEWS_DAYS, tax = taxNotes();
     const inputs = [...shares.values()].map(share => {
-      const own = companies.figures(share.isin), stats = history.statsOf(share.key), group = groups.get(share.symbol) ?? null, close = stats?.pc ?? null, read = readFacts(facts.get(share.isin) ?? [], { today, held: own ?? {}, trusted: okay }); notes.push(...read.notes.map(note => ({ ...note, name: share.name })));
+      const own = companies.figures(share.isin), stats = history.closedStats(share.key, expected), group = groups.get(share.symbol) ?? null, close = stats?.pc ?? null, read = readFacts(facts.get(share.isin) ?? [], { today, held: own ?? {}, trusted: okay }); notes.push(...read.notes.map(note => ({ ...note, name: share.name })));
       const x = { ...Object.fromEntries(Object.entries(read.figures).map(([field, { value }]) => [field, value])), ...Object.fromEntries(Object.entries(own ?? {}).filter(([, value]) => value !== null && value !== undefined)) };
       // Earnings a share stay the same between two reports, so P/E follows the close.
       if (own?.eps > 0 && close) x.pe = close / own.eps; if (own?.book > 0 && close) x.pb = close / own.book;
-      return { ...x, id: share.key, symbol: share.symbol, name: share.name, isin: share.isin, group: group ?? own?.sector ?? null, money: group ? MONEY.has(group) : /bank|financ|nbfc|insurance/i.test(own?.sector ?? ''), close, sma200: stats?.sma200, month6: stats?.month6, high52: stats?.high52, atr: stats?.atr, announced: marks ? marks.of(share.isin) : null, tone: news && group ? tones.bySymbol.get(share.symbol) ?? { count: 0, value: 0, rows: [] } : null, sectorTone: news && group ? tones.byGroup.get(group) ?? { count: 0, value: 0 } : null, web: read.web, facts: read.figures };
+      const support = closeInfo(stats, expected, tones.bySymbol.get(share.symbol), news && Boolean(group), tones.byGroup.get(group), news && Boolean(group));
+      return { ...x, support, id: share.key, symbol: share.symbol, name: share.name, isin: share.isin, group: group ?? own?.sector ?? null, money: group ? MONEY.has(group) : /bank|financ|nbfc|insurance/i.test(own?.sector ?? ''), close, sma200: stats?.sma200, month6: stats?.month6, high52: stats?.high52, atr: stats?.atr, announced: marks ? marks.of(share.isin) : null, tone: news && group ? tones.bySymbol.get(share.symbol) ?? { count: 0, value: 0, rows: [] } : null, sectorTone: news && group ? tones.byGroup.get(group) ?? { count: 0, value: 0 } : null, web: read.web, facts: read.figures };
     });
-    const by = new Map(inputs.map(x => [x.id, x])), list = rank(inputs, said).map(row => ({ ...row, name: by.get(row.id).name, isin: by.get(row.id).isin, group: by.get(row.id).group, wanted: toLookUp({ missing: row.missing, money: by.get(row.id).money }, said), held: held.has(row.id), note: tax.get(row.id) ?? '' }));
-    const funds = []; for (const item of holdings.filter(each => each.key.startsWith('FUND|'))) { if (funds.some(row => row.id === item.key)) continue; const about = fundBook.asSymbol(item.key), code = Number(item.key.slice(5)); if (!about) continue; const read = readFacts(facts.get(item.key) ?? [], { today, trusted: okay }), peers = about.plan ? await fundBook.table({ group: about.group, kind: about.fundKind, plan: about.plan, option: about.option }, 'roll3') : null, figures = fundBook.statsOf(code); notes.push(...read.notes.map(note => ({ ...note, name: about.symbol }))); const rated = rateFund({ roll3: figures?.roll3, roll3Low: figures?.roll3Low, fall: figures?.fall, place: peers?.rows.find(row => row.code === code)?.rank ?? null, peers: peers?.ranked ?? 0, cost: read.figures.cost?.value }, said); funds.push({ id: item.key, symbol: about.symbol, name: about.name, isin: about.isin, held: true, note: tax.get(item.key) ?? '', ...rated, wanted: toLookUp({ missing: rated.missing, fund: true }, said) }); }
-    funds.sort((a, b) => Number(b.ranked) - Number(a.ranked) || b.total - a.total || (a.symbol < b.symbol ? -1 : 1)); const day = dayNumber(clock.latestClose());
-    current = { day: dayText(day), at: clock.now(), weights: said, rows: list, funds, notes, inputs: by, newsDays: tones.days, announcedSince: marks?.since ?? null, figures: inputs.filter(x => { const own = companies.figures(x.isin); return own && [own.pe, own.roe, own.roce, own.sales3y].some(Number.isFinite); }).length };
-    store.together(() => { store.run('DELETE FROM ranks WHERE day=? OR day<?', day, dayNumber(addDays(today, -800))); for (const row of list) if (row.ranked) store.run('INSERT INTO ranks VALUES (?,?,?,?,?,?,?)', day, row.id, row.place, row.total, row.stored, row.web, row.data); });
+    const recentlyChecked = new Set(rows.filter(r => FIGURES[factName(r.field)] && validDay(String(r.made).slice(0, 10)) &&
+      Date.parse(today) - Date.parse(r.made.slice(0, 10)) < 30 * 86400000 && r.made.slice(0, 10) <= today).map(r => r.of));
+    const by = new Map(inputs.map(x => [x.id, x])), list = rank(inputs, said).map(row => ({ ...row, name: by.get(row.id).name, isin: by.get(row.id).isin, group: by.get(row.id).group, recent: recentlyChecked.has(by.get(row.id).isin), support: by.get(row.id).support, preview: by.get(row.id).tone?.count === 0 ? rate({ ...by.get(row.id), tone: null }, said).data : row.data, wanted: toLookUp({ missing: row.missing, money: by.get(row.id).money, values: by.get(row.id) }, said), held: held.has(row.id), note: tax.get(row.id) ?? '' }));
+    const funds = []; for (const item of holdings.filter(each => each.key.startsWith('FUND|'))) { if (funds.some(row => row.id === item.key)) continue; const about = fundBook.asSymbol(item.key), code = Number(item.key.slice(5)); if (!about) continue; const read = readFacts(facts.get(item.key) ?? [], { today, trusted: okay }), peers = about.plan ? await fundBook.table({ group: about.group, kind: about.fundKind, plan: about.plan, option: about.option }, 'roll3') : null, figures = fundBook.statsOf(code); notes.push(...read.notes.map(note => ({ ...note, name: about.symbol }))); const rated = rateFund({ roll3: figures?.roll3, roll3Low: figures?.roll3Low, fall: figures?.fall, place: peers?.rows.find(row => row.code === code)?.rank ?? null, peers: peers?.ranked ?? 0, cost: read.figures.cost?.value }, said); by.set(item.key, { facts: read.figures, web: read.web });
+      funds.push({ navDay: figures?.day ? dayText(figures.day) : null, plan: about.plan, option: about.option, id: item.key, symbol: about.symbol, name: about.name, isin: about.isin, held: true, note: tax.get(item.key) ?? '', ...rated, wanted: toLookUp({ missing: rated.missing, fund: true }, said) }); }
+    funds.sort((a, b) => Number(b.ranked) - Number(a.ranked) || b.total - a.total || (a.symbol < b.symbol ? -1 : 1)); const day = dayNumber(expected);
+    const next = { day: dayText(day), at: clock.now(), weights: said, rows: list, funds, notes, inputs: by, newsDays: tones.days, announcedSince: marks?.since ?? null, figures: inputs.filter(x => { const own = companies.figures(x.isin); return own && [own.pe, own.roe, own.roce, own.sales3y].some(Number.isFinite); }).length };
+    if (work.old) return next;
+    store.together(() => {
+      if (!store.doc('rankingHistory', 'latest')) {
+        const legacy = store.all('SELECT * FROM ranks WHERE day=?', day);
+        if (legacy.length) store.putDoc('rankLegacy', String(day), { rows: legacy, provenance: 'Unknown input times' });
+      }
+      next.run = freezeRun(store, next, trigger);
+      next.at = store.doc('rankRun', next.run).at;
+      store.run('DELETE FROM ranks WHERE day=?', day);
+      for (const row of list) if (row.ranked) store.run('INSERT INTO ranks VALUES (?,?,?,?,?,?,?)', day, row.id, row.place, row.total, row.stored, row.web, row.data);
+    });
+    current = next;
     live.tell('ranking', {}); onChange(); return current;
   }
   /** One count at a time. What came in meanwhile is counted right after. */
-  function run() { running ??= (async () => { let result; do { work.old = false; result = await work(); } while (work.old); return result; })().finally(() => { running = null; }); return running; }
-  const now = async () => (current && !work.old ? current : run()), short = ({ measures: _, ...row }) => row;
+  function run(trigger = 'Open') { running ??= (async () => { let result; do { work.old = false; result = await work(trigger); trigger = 'Inputs changed'; } while (work.old); return result; })().finally(() => { running = null; }); return running; }
+  const now = async () => (current && !work.old && current.day === clock.latestClose() && store.doc('rankRun', current.run)?.known === clock.today() ? current : run()), short = ({ measures: _, ...row }) => {
+    const input = current.inputs.get(row.id);
+    const sources = Object.entries(input?.facts ?? {}).map(([field, fact]) => [row.symbol, fact.id,
+      Object.keys(FIGURES).find(name => FIGURES[name][0] === field), fact.value, fact.unit, fact.day, fact.period, fact.link].join(' '));
+    return { ...row, sources };
+  };
   return {
-    run: async () => { const { rows } = await run(); return `${rows.filter(row => row.ranked).length} of ${rows.length} companies ranked`; }, takeFacts, addFact, trust, weights, stop() { clearTimeout(again); },
+    invalidate() { current = null; work.old = true; },
+    snapshot: run => snapshotOf(store, run),
+    run: async (trigger) => { const { rows } = await run(typeof trigger === 'string' ? trigger : 'Scheduled'); return `${rows.filter(row => row.ranked).length} of ${rows.length} companies ranked`; }, takeFacts, addFact, trust, weights, stop() { clearTimeout(again); },
     unsent: () => factRows().filter(row => !row.sent).map(({ sent: _, of: __, ...row }) => row), sent(ids) { store.together(() => { for (const id of ids) store.run('UPDATE facts SET sent=1 WHERE id=?', id); }); },
     setWeights(said) { const next = readWeights(said); if (!STORED.some(part => next[part] > 0)) refuse('At least one part needs points'); store.putDoc('rank', 'weights', next); work.old = true; onChange(); return next; },
     async view() {
       const { inputs: _, rows, ...rest } = await now(), before = store.get('SELECT MAX(day) AS day FROM ranks WHERE day<?', dayNumber(rest.day))?.day ?? null, places = new Map(before ? store.all('SELECT id,place FROM ranks WHERE day=?', before).map(row => [row.id, row.place]) : []), { buy, sell } = ends(rows, new Set(rows.filter(row => row.held).map(row => row.id)), rest.weights);
-      return { ...rest, usual: START_WEIGHTS, parts: PART_NAMES, rows: rows.map(row => ({ ...short(row), was: places.get(row.id) ?? null })), funds: rest.funds.map(short), buy: buy.map(row => row.id), sell: sell.map(row => row.id), facts: Object.entries(FIGURES).map(([name, [, unit]]) => ({ name, unit })).concat(Object.entries(HAPPENINGS).map(([name, points]) => ({ name, points }))) };
+      const versions = store.docs('rankRun').sort((a, b) => b.sequence - a.sequence);
+      return { ...rest, versions, usual: START_WEIGHTS, parts: PART_NAMES, rows: rows.map(row => ({ ...short(row), was: places.get(row.id) ?? null })), funds: rest.funds.map(short), buy: buy.map(row => row.id), sell: sell.map(row => row.id), facts: Object.entries(FIGURES).map(([name, [, unit]]) => ({ name, unit })).concat(Object.entries(HAPPENINGS).map(([name, points]) => ({ name, points }))) };
     },
     /** Every measure of one company or fund, and the pages behind it. */
     async one(id) {
       const { rows, funds, inputs, day } = await now(), row = rows.find(each => each.id === id) ?? funds.find(each => each.id === id) ?? refuse('That one is not in the ranking', 404), x = inputs.get(id);
-      return { ...row, day, headlines: x?.tone?.rows ?? [], announcements: x?.announced?.rows ?? [], happened: x?.web ?? [], facts: Object.entries(x?.facts ?? {}).map(([field, fact]) => ({ name: Object.keys(FIGURES).find(name => FIGURES[name][0] === field), ...fact })) };
+      return { ...row, day, run: current.run, headlines: x?.tone?.rows ?? [], announcements: x?.announced?.rows ?? [], happened: x?.web ?? [], facts: Object.entries(x?.facts ?? {}).map(([field, fact]) => ({ name: Object.keys(FIGURES).find(name => FIGURES[name][0] === field), ...fact })) };
     },
     /** What the check of an answer may rely on: points, measures, facts, headlines and the owner's own holding. */
     async known(name, asked) {
       const { rows, funds, inputs, weights: said } = await now(), of = idOf({ name, isin: '' }), id = of?.startsWith('FUND|') ? of : symbols.byIsin(of)?.key, row = rows.find(each => each.id === id), fund = row ? null : funds.find(each => each.id === id), own = row ?? fund; if (!own) return { known: false };
       const x = inputs.get(id), item = portfolio.overview(null).holdings.filter(each => each.key === id), total = portfolio.overview(null).totals.value, facts = factRows().filter(fact => fact.of === (x?.isin ?? id)), told = x?.tone?.rows ?? [], heard = x?.announced?.rows ?? [];
-      // Points of the last days count too: the assistant may have read the list before the evening's count.
-      const lately = row ? store.all('SELECT stored,web FROM ranks WHERE id=? AND day BETWEEN ? AND ?', id, dayNumber(addDays(asked, -4)), dayNumber(asked)) : [], webs = row ? [...new Set([...lately.map(each => each.web), row.web])] : [];
-      return { known: true, key: id, symbol: own.symbol, fund: Boolean(fund), ranked: own.ranked, held: own.held, place: own.place ?? null, stored: row ? row.stored : null, earlier: lately.map(each => each.stored), total: own.total, webs, sell: said.sell, ids: new Set([...factRows().map(fact => fact.id), ...told.map(story => story.id), ...store.all("SELECT id FROM archive WHERE day>=?", dayNumber(addDays(asked, -40))).map(story => story.id), ...store.all('SELECT id FROM book_log').map(each => each.id), ...store.docs('inbox').map(each => each.id)]),
-        points: [own.total, own.data, ...Object.values(own.parts ?? {}), ...facts.map(fact => HAPPENINGS[factName(fact.field)]).filter(Number.isFinite)],
+      const selected = ends(rows, new Set(rows.filter(r => r.held).map(r => r.id)), said);
+      const accepted = new Set([...Object.values(x?.facts ?? {}), ...(x?.web ?? [])].map(f => f.id));
+      const evidence = facts.filter(f => accepted.has(f.id));
+      const info = store.doc('rankRun', current.run);
+      return { known: true, key: id, symbol: own.symbol, fund: Boolean(fund), ranked: own.ranked, held: own.held, place: own.place ?? null,
+        reasons: [...own.good, ...own.bad], run: current.run, knownOn: info.known, asked, evidence, eligible: fund ? null : ['buy', 'sell'].find(side => selected[side].some(r => r.id === id)) ?? 'none',
+        stored: row ? row.stored : null, total: own.total, webs: row ? [row.web] : [], sell: said.sell,
+        ids: new Set([...accepted, ...told.map(story => story.id), ...heard.map(each => each.id).filter(Boolean)]),
+        points: [own.total, own.data, ...Object.values(own.parts ?? {}), ...evidence.map(fact => HAPPENINGS[factName(fact.field)]).filter(Number.isFinite)],
         // Everything that is known, in words, so that a figure is only proved by a record about the same thing.
-        texts: [...own.measures.map(each => each.words ?? ''), ...Object.entries(FIGURES).filter(([, [field]]) => Number.isFinite(x?.[field])).map(([name_, [short, unit]]) => `${name_.replace(/,.*/, '')} ${Number(x[short].toFixed(4))}${unit === '%' ? '%' : ''}`), `data there ${own.data}%`, own.note, ...facts.map(fact => `${String(fact.field).replace(/,/g, '')} ${fact.value}${fact.unit === '%' ? '%' : ''} ${fact.period ?? ''}`),
+        texts: [...own.measures.map(each => each.words ?? ''), ...Object.entries(FIGURES).filter(([, [field]]) => Number.isFinite(x?.[field])).map(([name_, [short, unit]]) => `${name_.replace(/,.*/, '')} ${Number(x[short].toFixed(4))}${unit === '%' ? '%' : ''}`), `data there ${own.data}%`, own.note, ...evidence.map(fact => `${String(fact.field).replace(/,/g, '')} ${fact.value}${fact.unit === '%' ? '%' : ''} ${fact.period ?? ''}`),
           ...item.flatMap(each => [`you hold ${each.qty}`, `price ${each.price}`, `worth ${each.value}`, `paid ${each.paid}`, `gain ${each.gain}`, total > 0 && each.value !== null ? `share ${each.value / total * 100}%` : '', each.paid > 0 && each.gain !== null ? `gain ${each.gain / each.paid * 100}%` : '']).filter(words => !/null|undefined/.test(words)), ...told.map(story => story.title), ...heard.map(each => each.text)] };
     },
     /** The tab Ranking: the best, everything held, and why something held has no place. Null until it was counted. */
     sheetRows() {
-      if (!current) return null; const line = row => ({ name: row.name, isin: row.isin ?? '', state: row.ranked ? 'ranked' : 'not ranked, too little data', place: row.place ?? '', total: row.total, data: row.data, held: row.held ? 'yes' : 'no', for: row.good.join('; '), against: row.bad.join('; '), why: lookUpWords(row.wanted), note: row.note, day: current.day });
+      if (!current) return null; const line = row => ({ name: row.name, isin: row.isin ?? '', state: row.ranked ? 'ranked' : 'not ranked, too little data', place: row.place ?? '', total: row.total, data: row.data, held: row.held ? 'yes' : 'no', for: row.good.join('; '), against: row.bad.join('; '), why: [lookUpWords(row.wanted), 'Run ' + current.run].filter(Boolean).join(' · '), note: row.note, day: row.support ? row.support.closeDay ?? '' : row.navDay ?? '' });
       // The best of those that lack data come along, so that an assistant knows where looking up is worth most.
-      const worth = new Set(current.rows.filter(row => !row.ranked && !row.held && row.wanted.first.length).slice(0, WORTH).map(row => row.id)), kept = current.rows.filter(row => row.held || worth.has(row.id) || (row.place && row.place <= IN_SHEET)).map(row => (worth.has(row.id) ? { ...row, note: 'worth a look-up' } : row));
+      const worth = new Set(current.rows.filter(row => !row.ranked && !row.held && !row.recent && row.wanted.first.length).slice(0, WORTH).map(row => row.id)), kept = current.rows.filter(row => row.held || worth.has(row.id) || (row.place && row.place <= IN_SHEET)).map(row => (worth.has(row.id) ? { ...row, note: 'worth a look-up' } : row));
       return [...kept.sort((a, b) => Number(b.ranked) - Number(a.ranked) || Number(b.held) - Number(a.held)).map(row => ({ ...line(row), kind: 'share', stored: row.stored, web: row.web, ...row.parts })), ...current.funds.map(row => ({ ...line(row), kind: 'fund' }))];
     },
   };

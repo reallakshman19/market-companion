@@ -33,6 +33,7 @@ export const LOOKUP = `Every day at 22:45 India time (21:15 in Muscat): fill in 
    - Fact: the name exactly as written above. Value: only the number
    - Link: the page that shows it, or that has the numbers you worked it out from
    - Date of the fact: the last day of the business year, such as 2026-03-31. For both P/E figures, today. For the spare figures, the last day of the newest quarter
+   - Unit: use the exact unit from Read me first. Include the consolidated period and calculation basis under Period.
    - Points: empty
 4. Check that the page is about the same company. If two pages clearly disagree, trust the company's own report. If you still can't tell, or there was a loss that makes the figure meaningless, leave it out. Use no memory, and don't guess.
 5. For these three and for every company I hold, look at the last 7 days in the news archive. If something from the list "What happened" in the tab "Read me first" took place, open the article, and add it to Facts with its link and date, unless it is there already.
@@ -42,20 +43,23 @@ At the end, tell me in one line for each company what you added and what you did
 export const EVENING = 'Every evening at 20:30 India time: look for new mails from my broker and my fund houses that need no password. For each trade in them, add one row to the tab Inbox of my sheet Market_Vault, by the rules in its tab "Read me first". If a value is missing, leave it empty. Then tell me in one line how many rows you added.';
 
 /** Everything an assistant needs without the sheet: for a free plan, or when Google is down. */
-export function withoutSheet({ day, weights, buy, held, facts }) {
+export function withoutSheet({ day, run, weights, buy, held, facts }) {
   const line = row => `${row.symbol} | ${row.name} | ${row.ranked ? 'ranked' : 'not ranked'} | ${row.total} | ${row.stored ?? ''} | ${row.web ?? ''} | ${row.data}% | ${row.held ? 'yes' : 'no'} | ${row.good.join('; ')} | ${row.bad.join('; ')} | ${row.missing.join('; ')}${row.note ? ' | ' + row.note : ''}`;
-  return `A program ranked these companies on ${day} with my own formula. Explain the result, don't replace it with your opinion.
+  return `A program ranked these companies for ${day} (Run ${run}) with my own formula. Explain the result, don't replace it with your opinion.
 
 Rules
-1. Total is stored points plus web points. Web points start at ${weights.web / 2}. You may look up facts on the web that are in the list at the end: add their points, and give the link and date for each. Stay between 0 and ${weights.web}.
+1. Total is stored points plus web points. Web points start at ${weights.web / 2}. Use the displayed scores. Report any additional facts separately for review.
 2. Buy: the three highest totals of at least ${weights.sell}. Say if I already hold one. Sell: only what I hold, with a total below ${weights.sell}, lowest first.
 3. Leave out what is not ranked, and say why.
 4. Every figure needs a record: from the table below, or a link. Something you only remember counts nothing.
 5. End with one line for each name, exactly in this form:
-buy or sell | symbol | total | stored | web | one reason for | one reason against | links
+buy or sell | symbol | total | stored | web | one reason for | one reason against | Run ${run} and cited IDs
 
 Symbol | Name | State | Total | Stored | Web | Data there | I hold | For | Against | What is missing | Note
 ${[...buy, ...held.filter(row => !buy.some(other => other.id === row.id))].map(line).join('\n')}
+
+Accepted evidence by company
+${[...new Set([...buy, ...held].flatMap(row => row.sources ?? []))].join('\n')}
 
 Facts with points: ${facts.filter(fact => fact.points).map(fact => `${fact.name} ${fact.points > 0 ? '+' : ''}${fact.points}`).join('; ')}.`;
 }

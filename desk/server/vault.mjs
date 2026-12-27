@@ -5,7 +5,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
-import { newId, rulesFor } from '../../shared/vault/format.js';
+import { checkHeadings, fromCells, newId, rulesFor } from '../../shared/vault/format.js';
 import { createGoogle, SCOPE } from '../../shared/vault/google.js';
 import { aboutRoot, doubles, fromAbout, fromTrade, lastWords, newRow, sayingOf, toAbout, toTrade, waitingIn, withoutNumbers } from '../../shared/vault/log.js';
 import { readInboxRow, twinOf } from '../../shared/vault/inbox.js';
@@ -133,11 +133,14 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
   let shown = '', shownAt = 0, rulesOf = '', ranked = '';
   /** Facts come in, own ones go out, and the ranking goes into its tab when it has changed. */
   async function showRanking(id) {
-    const own = ranking(); if (!own) return; const facts = await sync.facts(), mine = own.unsent(), there = new Set((facts ?? []).map(row => String(row.id))), out = mine.filter(row => !there.has(row.id));
-    if (out.length) await google.append(id, 'facts', out); own.sent(mine.map(row => row.id)); if (facts) own.takeFacts([...facts, ...out]);
+    const own = ranking(); if (!own) return; const cells = await google.read(id, 'facts'), headings = checkHeadings('facts', cells[0]);
+    const facts = fromCells('facts', cells, { needs: ['name', 'field'] }), mine = own.unsent(), there = new Set((facts ?? []).map(row => String(row.id))), out = mine.filter(row => !there.has(row.id));
+    if (out.length) await google.append(id, 'facts', out, headings); own.sent(mine.map(row => row.id)); if (facts) own.takeFacts([...facts, ...out]);
     const rows = own.sheetRows(), text = id + JSON.stringify(rows); if (rows && text !== ranked) { await google.replace(id, 'ranking', rows); ranked = text; }
-    const kept = answers(), told = kept && await sync.answers(); if (!told) return;
-    const have = new Set(told.map(row => String(row.id))), fresh = kept.unsent(); if (fresh.some(row => !have.has(row.id))) await google.append(id, 'answers', fresh.filter(row => !have.has(row.id))); kept.sent(fresh.map(row => row.id)); await kept.take([...told, ...fresh.filter(row => !have.has(row.id))], { whole: true });
+    const kept = answers(); if (!kept) return;
+    const responses = await google.read(id, 'answers'), columns = checkHeadings('answers', responses[0]);
+    const told = fromCells('answers', responses, { needs: ['name', 'side'] });
+    const have = new Set(told.map(row => String(row.id))), fresh = kept.unsent(); if (fresh.some(row => !have.has(row.id))) await google.append(id, 'answers', fresh.filter(row => !have.has(row.id)), columns); kept.sent(fresh.map(row => row.id)); await kept.take([...told, ...fresh.filter(row => !have.has(row.id))], { whole: true });
   }
   async function show(id) {
     const rows = portfolioRows(), text = JSON.stringify(rows.map(({ day: _, ...row }) => row)); if (id + text === shown || (clock.now() - shownAt < 5 * 60_000 && shown.startsWith(id) && JSON.parse(shown.slice(id.length)).length === rows.length)) return;
@@ -208,7 +211,7 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
     waiting: () => waiting().length,
     signedIn: () => { live.tell('vault', {}); quietly({ whole: true }); },
     putBack: async () => { const count = await sync.putBack(); live.tell('vault', {}); return { count }; },
-    status() { const state = log.state(); return { ...key.status(), back: key.back(), links: LINKS, sheet: state.sheet ? `https://docs.google.com/spreadsheets/d/${state.sheet}/edit` : null, at: state.at ?? null, error: state.error ?? null, altered: state.altered?.length ?? 0, gone: state.gone?.length ?? 0, unsent: store.get('SELECT COUNT(*) AS count FROM book_log WHERE sent=0').count, inbox: waiting().length, rows: store.get('SELECT COUNT(*) AS count FROM book_log').count }; },
+    status() { const state = log.state(); return { ...key.status(), back: key.back(), links: LINKS, sheet: state.sheet ? `https://docs.google.com/spreadsheets/d/${state.sheet}/edit` : null, at: state.at ?? null, error: state.error ?? null, review: [...new Set((state.review ?? []).map(r => r.id))], altered: state.altered?.length ?? 0, gone: state.gone?.length ?? 0, unsent: store.get('SELECT COUNT(*) AS count FROM book_log WHERE sent=0').count, inbox: waiting().length, rows: store.get('SELECT COUNT(*) AS count FROM book_log').count }; },
     /** The sheet stays in the Drive. This PC only stops using it. */
     async stop() { await key.remove(); live.tell('vault', {}); },
   };

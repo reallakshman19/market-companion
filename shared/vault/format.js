@@ -23,6 +23,12 @@ export function fromCells(tab, cells, { needs = ['id'], headings = cells[0], fir
   return cells.slice(headings === cells[0] ? 1 : 0).map((row, index) => ({ line: first + index, ...Object.fromEntries(columns.map(([field, from]) => [field, from === undefined ? '' : NUMBERS.has(field) ? row[from] ?? '' : String(row[from] ?? '')])) })).filter(row => needs.some(field => row[field] !== ''));
 }
 /** Cells in the order of the sheet's own headings. A cell that would start a formula stays a text, because rows are written as they are. */
+export function checkHeadings(tab, headings) {
+  const names = (headings ?? []).map(simple);
+  const bad = TABS[tab].columns.filter(([, heading]) => names.filter(name => name === simple(heading)).length !== 1);
+  if (bad.length) throw new Error(TABS[tab].title + ' needs one column for ' + bad.map(([, heading]) => heading).join(', ') + '. Pending rows are still on this device.');
+  return headings;
+}
 export function toCells(tab, rows, headings = TABS[tab].columns.map(([, heading]) => heading)) {
   const fields = new Map(TABS[tab].columns.map(([field, heading]) => [simple(heading), field]));
   return rows.map(row => headings.map(heading => { const value = row[fields.get(simple(heading))]; return value === null || value === undefined ? '' : typeof value === 'number' || typeof value === 'boolean' ? value : String(value).slice(0, 4_000); }));
@@ -40,7 +46,7 @@ export const rulesFor = ({ web = 30, sell = 55 } = {}) => Object.freeze([
     'If something in a trade isn\'t clear, leave that cell empty. Never guess a price, a date or a quantity.',
     'Give every new row an ID of its own in the first column: I- for Inbox, F- for Facts, A- for Answers, then a number that isn\'t there yet. Write today\'s date under Added on, and your name under By.',
     `A program makes the Ranking with my own formula. Total is stored points plus web points. Keep to that order: your opinion doesn't change it. Memory earns no points.`,
-    `Web points start at ${web / 2}. The program adds the points of every fact in the list below that has a link. If you add such a fact, add its points to Web points and Total yourself for this answer, and keep Web points between 0 and ${web}.`,
+    `Web points start at ${web / 2}. The program adds the points of every fact in the list below that has a link. After adding facts, wait for a refreshed Ranking. Copy the Ranking version from What is missing into Rows used with the supporting Fact IDs.`,
     'Buy: the three highest totals of at least ' + sell + '. Say if I already hold one. Sell: only what I hold, with a total below ' + sell + ', the lowest first, and fewer than three if fewer fit. Read the column Note: it says when selling a little later saves tax. Funds have a formula of their own, out of 100.',
     'A company that Ranking marks as not ranked has too little data. Leave it out, and say why. The column What is missing names the facts that would help, and which of them are enough for a place: look those up first, and add each one to Facts. Take what I hold first, then the companies whose Note says worth a look-up.',
     'A fact needs the link of a page that says it, its date, and a name from the lists below. If you find nothing, say so. Use the figures of the whole group (consolidated) and check the meaning in the list. You may work a figure out from numbers on the linked page: then write "worked out" under Period.',

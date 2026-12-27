@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Recovery } from '../parts/Recovery.jsx';
 import { useSettings } from '../../../shared/base/settings.jsx';
 import { addressOf, MARKET_B_TABS } from '../registry.js';
 import { call, reload, reloadAll, send, useData, useDoc, useDocs } from '../client.js';
@@ -35,7 +36,14 @@ function Jobs({ data, now }) {
   const columns = [{ id: 'label', label: 'Job', kind: 'text', get: row => row.label }, { id: 'at', label: 'Times, IST', kind: 'text', get: row => row.at.join(', ') + (row.days === 'trading' ? ', trading days' : '') },
     { id: 'last', label: 'Last run', kind: 'time', get: row => row.last?.finished, render: row => (row.running ? 'Running' : formatWhen(row.last?.finished, now)) }, { id: 'note', label: 'Result', kind: 'text', get: row => row.last?.note, render: row => <span className={row.last && !row.last.ok ? 'ms-warn' : undefined}>{!row.ready && row.why ? row.why : !row.ready ? (data.token.state === 'ready' ? 'Waiting for the symbol list' : 'Waiting for your Upstox token') : row.last?.note ?? '–'}</span> },
     { id: 'next', label: 'Next', kind: 'time', get: row => row.next, render: row => formatWhen(row.next, now) }, { id: 'run', label: '', plain: true, get: () => null, render: row => <button type="button" disabled={!row.ready || row.running || busy === row.id} onClick={() => run(row.id, send(`/jobs/${row.id}/run`), result => (result?.ok ? `${row.label}: ${result.note || 'done'}` : `${row.label} failed: ${result?.note ?? ''}`))}>Run now</button> }];
-  return <Box><Table label="Jobs" file="jobs" columns={columns} rows={data.jobs.map(row => ({ ...row, key: row.id }))} /></Box>;
+  return <Box><Table label="Jobs" file="jobs" columns={columns} rows={data.jobs.map(row => ({ ...row, key: row.id }))} />
+    <details><summary>Run history · {data.receipts?.length ?? 0} attempts</summary>
+      <Table label="Job attempts" file="job-history" rows={(data.receipts ?? []).map(row => ({ ...row, key: row.id }))} columns={[
+        { id: 'job', label: 'Job', kind: 'text', get: row => row.job },
+        ...['due', 'started', 'finished'].map(name => ({ id: name, label: name, kind: 'time', get: row => row[name], render: row => formatWhen(row[name], now) })),
+        { id: 'result', label: 'Result', kind: 'text', get: row => row.ok ? 'Completed' : 'Failed' },
+      ]} />
+    </details></Box>;
 }
 function Gaps({ data, now }) {
   const [busy, run] = useBusy(), { backlog } = data;
@@ -64,6 +72,7 @@ function Backup({ data, now }) {
     { id: 'restore', label: '', plain: true, get: () => null, render: row => (sure === row.name ? <span className="mb-tools">Replace today's data with this copy? <button type="button" disabled={Boolean(busy)} onClick={() => run('restore', send('/restore', { name: row.name }).then(() => setSure(null)), 'Restored. Your data from before is kept beside it')}>Yes, restore</button><button type="button" onClick={() => setSure(null)}>No</button></span> : <button type="button" onClick={() => setSure(row.name)}>Restore</button>) }];
   return <Box title="Copies of everything you keep"><p>A copy is made every night at 23:45 IST. The newest 14 stay. They never contain your Upstox token. To move to another PC, put a copy into the backups folder there. It then shows up in this list.</p>
     <div className="mb-tools"><button type="button" disabled={busy === 'backup'} onClick={() => run('backup', send('/backup'), 'Backed up')}>{busy === 'backup' ? 'Backing up' : 'Back up now'}</button></div>
+    <Recovery />
     <Table label="Backups" file="backups" columns={columns} rows={data.backups.map(row => ({ ...row, key: row.name }))} empty="No copies yet." />
     <div className="mb-tools"><button type="button" onClick={() => go({ tab: 'portfolio', sub: 'holdings', item: 'import' })}>Import from Settings &gt; Market records</button></div>
     <p className="ms-source">Data folder: {data.home}. Size: {formatBytes(data.size)}{data.room?.free ? `, with ${formatBytes(data.room.free)} free` : ''}.</p></Box>;

@@ -23,8 +23,12 @@ export const factName = text => FIGURE_BY.get(simple(text)) ?? HAPPENING_BY.get(
 /** A page that anyone can open. An address inside the own network, or one with a name and password, is none. */
 export function pageOf(link) { try { const url = new URL(String(link).trim()); return /^https?:$/.test(url.protocol) && !url.username && /\.[a-z]{2,}$/i.test(url.hostname) && !/^example\.|\.example\.|\.(?:local|internal)$/i.test(url.hostname) ? url : null; } catch { return null; } }
 export const factNumber = value => (typeof value === 'number' ? value : /^\s*[-−+]?[\d,]*\.?\d+\s*(?:%|x|times|points)?\s*$/i.test(String(value)) ? Number(String(value).replace(/[,%+\s]|x|times|points/gi, '').replace('−', '-')) : null);
-const daysOf = text => Date.parse(String(text).slice(0, 10) + 'T00:00:00Z') / 86_400_000, isDay = text => /^\d{4}-\d\d-\d\d/.test(String(text)) && Number.isFinite(daysOf(text));
-
+const daysOf = text => Date.parse(String(text).slice(0, 10) + 'T00:00:00Z') / 86_400_000;
+export function validDay(text) {
+  return /^\d{4}-\d\d-\d\d$/.test(String(text)) && Number.isFinite(daysOf(text)) &&
+    new Date(daysOf(text) * 86_400_000).toISOString().slice(0, 10) === text;
+}
+const normalized = value => String(value ?? '').trim().toLowerCase().replace(/^(?:x|×)$/, 'times').replace(/^percent$/, '%');
 /**
  * All facts about one company, given by its rows. `today` is a date such as 2026-12-26, `held` what the PC has from its own
  * source, and `trusted` the rows the owner has looked at.
@@ -33,12 +37,16 @@ const daysOf = text => Date.parse(String(text).slice(0, 10) + 'T00:00:00Z') / 86
 export function readFacts(rows, { today, held = {}, trusted = new Set() } = {}) {
   const now = daysOf(today), figures = {}, web = [], notes = [], note = (row, why, waits = false) => { notes.push({ id: row.id, field: row.field, value: row.value, link: row.link, why, waits }); }, good = [];
   for (const row of rows) {
-    const name = factName(row.field), figure = FIGURES[name], day = isDay(row.day) ? row.day.slice(0, 10) : isDay(row.made) ? row.made.slice(0, 10) : null, page = pageOf(row.link);
+    const name = factName(row.field), figure = FIGURES[name], day = validDay(row.day) ? row.day : null, page = pageOf(row.link);
     if (!name) { if (row.points !== '' && row.points !== null && row.points !== undefined) note(row, 'has points, but no name from the list of facts'); continue; }
-    if (!page) { note(row, 'has no link, so it doesn\'t count'); continue; } if (!day || daysOf(day) > now + 1) { note(row, 'has no date, or one that is still to come'); continue; }
-    if (now - daysOf(day) > (figure ? figure[4] : HAPPENED_DAYS)) continue;
+    if (!page) { note(row, 'has no link, so it doesn\'t count'); continue; } if (!day || daysOf(day) > now || (row.made && (!validDay(String(row.made).slice(0, 10)) || daysOf(row.made) > now))) { note(row, 'has no date, or one that is still to come'); continue; }
+    if (now - daysOf(day) > (figure ? figure[4] : HAPPENED_DAYS)) { if (figure) note(row, 'is out of date'); continue; }
     if (!figure) { good.push({ row, name, day, page }); continue; }
-    const value = factNumber(row.value); if (value === null) { note(row, 'is not a number'); continue; }
+    const suffix = /(%|times|x|points)\s*$/i.exec(String(row.value))?.[1];
+    if (normalized(row.unit || suffix) !== figure[1] || (suffix && normalized(suffix) !== figure[1])) {
+      note(row, 'needs the unit ' + figure[1]); continue;
+    }
+    const value = factNumber(row.value); if (!Number.isFinite(value)) { note(row, 'is not a number'); continue; }
     if ((value < figure[2] || value > figure[3]) && !trusted.has(row.id)) { note(row, 'is far from anything usual. It waits until you have looked at it', true); continue; }
     good.push({ row, name, day, page, figure, value });
   }
@@ -48,7 +56,7 @@ export function readFacts(rows, { today, held = {}, trusted = new Set() } = {}) 
     for (const item of own) {
       const against = last?.value ?? held[field] ?? null, far = against !== null && !close(item.value, against) && (Math.sign(item.value) !== Math.sign(against) || item.value / against > 2 || item.value / against < 0.5), same = own.some(other => other !== item && other.page.hostname !== item.page.hostname && close(other.value, item.value));
       if (far && !same && !trusted.has(item.row.id)) { note(item.row, `is far from the last one, ${Number(against.toFixed(2))}. It waits until you have looked at it`, true); continue; }
-      last = { value: item.value, id: item.row.id, link: item.page.href, day: item.day, single: !same };
+      last = { value: item.value, id: item.row.id, link: item.page.href, day: item.day, period: item.row.period, unit: item.figure[1], added: item.row.made, single: !same };
     }
     if (last) figures[field] = last;
   }

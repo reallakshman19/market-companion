@@ -26,10 +26,10 @@ test('the same data gives the same list, in whatever order it comes', () => {
 });
 test('funds have a formula of their own', () => { const good = rateFund({ roll3: 0.2, roll3Low: 0.12, fall: -0.1, place: 1, peers: 30, cost: 0.2 }), some = rateFund({ roll3: 0.12, fall: -0.35 }); assert.deepEqual([good.total, good.data], [100, 100]); assert.deepEqual([some.data, some.ranked], [50, false]); assert.equal(rateFund({ roll3: 0.12, roll3Low: 0.025, fall: -0.35, place: 16, peers: 31 }).total, 50); });
 
-const fact = (id, field, value, more = {}) => ({ id, name: 'Infosys', field, value, link: 'https://a-paper.in/' + id, day: '2026-12-20', points: '', ...more }), today = '2026-12-26';
+const fact = (id, field, value, more = {}) => ({ id, name: 'Infosys', field, value, unit: FIGURES[field]?.[1], link: 'https://a-paper.in/' + id, day: '2026-12-20', points: '', ...more }), today = '2026-12-26';
 test('facts: names, links, dates, numbers, and what waits for the owner', () => {
   const read = (rows, more) => readFacts(rows, { today, ...more }), why = (rows, more) => read(rows, more).notes.map(note => note.why).join('|');
-  assert.deepEqual(read([fact('F-1', 'roce', '31.5%')]).figures.roce, { value: 31.5, id: 'F-1', link: 'https://a-paper.in/F-1', day: '2026-12-20', single: true });
+  assert.deepEqual(read([fact('F-1', 'roce', '31.5%')]).figures.roce, { value: 31.5, id: 'F-1', link: 'https://a-paper.in/F-1', day: '2026-12-20', period: undefined, unit: '%', added: undefined, single: true });
   assert.equal(read([fact('F-1', 'ROCE', 31), fact('F-2', 'ROCE', 31.4, { link: 'https://other.in/x' })]).figures.roce.single, false);
   for (const link of ['', 'memory', 'http://localhost/x', 'https://example.com/a', 'javascript:alert(1)', 'https://user:pass@a.in/']) assert.match(why([fact('F-1', 'ROCE', 31, { link })]), /no link/, link); assert.equal(pageOf('https://a.in/x').href, 'https://a.in/x');
   assert.match(why([fact('F-1', 'ROCE', 'high')]), /not a number/); assert.match(why([fact('F-1', 'ROCE', 31, { day: '2027-03-01' })]), /still to come/); assert.match(why([fact('F-1', 'Something else', 1, { points: 9 })]), /no name from the list/); assert.equal(why([fact('F-1', 'Something else', 1)]), '');
@@ -70,9 +70,12 @@ test('what to look up: the names of the tab Facts, and what comes first is enoug
     assert.equal(before.ranked, false); assert.ok(first.length >= 5 && first.length <= 9, first.join()); for (const name of [...first, ...more]) assert.ok(MEANINGS[name] && FIGURES[name], name); assert.ok(!first.some(name => /usual/.test(name)), 'what is hard to find comes last');
     assert.equal(rate({ ...start, money, ...fill(first) }).ranked, true); assert.equal(rate({ ...start, money, ...fill(first.slice(0, -1)) }).ranked, false, 'no more than needed'); assert.equal(rate({ ...start, money, ...fill([...first, ...more]) }).data, 100); assert.equal(first.includes('ROCE'), !money); assert.equal(first.includes('ROA'), money);
   }
-  assert.deepEqual(toLookUp({ missing: rate({}).missing, money: false }), toLookUp({ missing: rate(start).missing, money: false }), 'the same list while the news is still on its way');
+  const blank = toLookUp({ missing: rate({}).missing, money: false });
+  assert.equal(blank.observed, 0);
+  assert.ok(blank.projected < START_WEIGHTS.ranked);
+  assert.deepEqual(blank.first, [], 'machine inputs must actually be available');
   const full = rate({ ...start, ...value, sales3y: 5, profit3y: 5, roce: 5, cashToProfit: 5, liabilityRatio: 5 }); assert.deepEqual(toLookUp({ missing: full.missing, money: false }).first, []); assert.equal(lookUpWords({ first: [], more: [] }), ''); assert.match(lookUpWords({ first: ['ROE'], more: ['P/B'] }), /^Enough for a place: ROE\. After that: P\/B$/);
-  assert.deepEqual(toLookUp({ missing: ['Cost'], fund: true }), { first: [], more: ['Cost of the fund'] }); assert.deepEqual(toLookUp({ missing: ['Place in its category', 'Cost'], fund: true }).first, ['Cost of the fund']); assert.deepEqual(toLookUp({ missing: ['Announcements, 90 days'] }), { first: [], more: [] }); assert.deepEqual(Object.keys(MEANINGS), Object.keys(FIGURES));
+  assert.deepEqual(toLookUp({ missing: ['Cost'], fund: true }), { first: [], more: ['Cost of the fund'], observed: 90, projected: 100, machine: [] }); assert.deepEqual(toLookUp({ missing: ['Place in its category', 'Cost'], fund: true }).first, ['Cost of the fund']); assert.deepEqual(toLookUp({ missing: ['Announcements, 90 days'] }), { first: [], more: [], observed: 91, projected: 91, machine: ['Announcements, 90 days'] }); assert.deepEqual(Object.keys(MEANINGS), Object.keys(FIGURES));
 });
 test('the sheet names the companies where looking up is worth most, and the facts bring them a place', async t => {
   const google = madeUpGoogle(), { app, ask } = await program(t, { google }); await ask('/trades', { kind: 'buy', key: INFY, day: '2026-01-20', qty: 10, price: 1000, account: 'Main' }); await app.archive.refresh(); await app.announcements.refresh();

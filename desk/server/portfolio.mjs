@@ -337,7 +337,7 @@ export function createPortfolio({ store, clock, symbols, live, history, funds, f
 
   // ---- files ----
   const same = row => [row.account, row.day, row.kind, row.key, Number((row.qty ?? 0).toFixed(6)), Number((row.price ?? 0).toFixed(4)), row.bought ?? ''].join('|');
-  const lookOf = row => (['buy', 'sip', 'sell'].includes(row.kind) ? [row.day, row.key, row.kind === 'sell' ? 'sell' : 'buy', Number((row.qty ?? 0).toPrecision(9)), Number((row.price ?? 0).toPrecision(5))].join('|') : null);
+  const lookOf = row => (['buy', 'sip', 'sell'].includes(row.kind) ? [row.account || 'Main', row.day, row.key, row.kind === 'sell' ? 'sell' : 'buy', Number((row.qty ?? 0).toPrecision(9)), Number((row.price ?? 0).toPrecision(5))].join('|') : null);
   /** The columns you once chose for a broker's layout, by its headings. */
   const layoutId = headers => 'l' + createHash('sha256').update(headers.join('\n').toLowerCase()).digest('hex').slice(0, 24);
   /** Holds the file while you look at it. Nothing is kept until you say so. */

@@ -5,6 +5,7 @@
 import { aboutRoot, doubles, fromAbout, fromTrade, lastWords, newRow, rootOf, sayingOf, toAbout, tradesOf, waitingIn } from '../../shared/vault/log.js';
 import { fromCells, newId } from '../../shared/vault/format.js';
 import { createGoogle } from '../../shared/vault/google.js';
+import { conflictingIds } from '../../shared/vault/log.js';
 import { createSync } from '../../shared/vault/sync.js';
 
 const BY = 'phone', bare = row => { const out = { ...row }; delete out.sent; return out; };
@@ -32,7 +33,7 @@ export function createBook({ storage, key, now = Date.now, fetchImpl }) {
     get() {
       if (shown) return shown; const all = log.all(), last = lastWords(all), without = doubles(all);
       const abouts = new Map([...last.values()].map(toAbout).filter(Boolean).map(about => [about.key, about]));
-      shown = { trades: tradesOf(all, without), abouts, sheet: notes.portfolio ?? [], waiting: waitingIn([...(notes.shared ?? []), ...(notes.inbox ?? [])], all), count: all.length, unsent: all.filter(row => !row.sent).length, state: log.state(), linked: Boolean(key.client()), signedIn: key.ready(), trouble, busy }; return shown;
+      shown = { trades: tradesOf(all, without), abouts, ranking: notes.ranking ?? [], rankingAt: notes.rankingAt, sheet: notes.portfolio ?? [], waiting: waitingIn([...(notes.shared ?? []), ...(notes.inbox ?? [])], all), count: all.length, unsent: all.filter(row => !row.sent).length, state: log.state(), linked: Boolean(key.client()), signedIn: key.ready(), trouble, busy }; return shown;
     },
     add: trade => say(fromTrade({ seq: Math.max(0, ...book.get().trades.map(each => each.seq)) + 1, charges: null, ...trade })),
     change(root, trade) { const before = lastWords(log.all()).get(root); if (!before) return null; const saying = fromTrade({ ...tradesOf([before]).at(0), ...trade }); return sayingOf(before) === sayingOf(saying) ? null : say(saying, before, root); },
@@ -51,13 +52,16 @@ export function createBook({ storage, key, now = Date.now, fetchImpl }) {
       if (press && !key.ready()) await key.signIn(); if (!key.ready()) return null; busy = true; tell();
       try {
         const whole = press || now() - (log.state().wholeAt ?? 0) > 20 * 3_600_000, result = await sync.run({ whole }), id = await sync.sheetId(), inbox = await sync.inbox(), cells = await google.read(id, 'portfolio');
-        keepNotes({ inbox: inbox.slice(-500), portfolio: (cells.length ? fromCells('portfolio', cells, { needs: ['code'] }) : null) ?? [] }); return result;
+        const ranking = await google.read(id, 'ranking').catch(() => null);
+        keepNotes({ ...(ranking?.length ? { ranking: fromCells('ranking', ranking, { needs: ['name'] }) ?? [], rankingAt: now() } : {}), inbox: inbox.slice(-500), portfolio: (cells.length ? fromCells('portfolio', cells, { needs: ['code'] }) : null) ?? [] }); return result;
       } finally { busy = false; tell(); }
     },
     putBack: () => sync.putBack(),
     /** For a file of the whole book, and back: rows that are here already stay as they are. */
     rows: () => log.all().map(bare),
-    merge(list) { const good = list.filter(row => row && typeof row.id === 'string' && /^[\w-]{3,60}$/.test(row.id) && typeof row.made === 'string' && typeof row.act === 'string' && typeof rootOf(row) === 'string').map(row => Object.fromEntries(Object.entries(row).filter(([, value]) => ['string', 'number'].includes(typeof value)))); return log.add(good, false); },
+    merge(list) { const good = list.filter(row => row && typeof row.id === 'string' && /^[\w-]{3,60}$/.test(row.id) && typeof row.made === 'string' && typeof row.act === 'string' && typeof rootOf(row) === 'string').map(row => Object.fromEntries(Object.entries(row).filter(([, value]) => ['string', 'number'].includes(typeof value)))); const conflicts = conflictingIds([...log.all(), ...good]);
+      if (conflicts.size) log.setState({ review: [...(log.state().review ?? []), ...good.filter(row => conflicts.has(row.id))] });
+      return log.add(good.filter(row => !conflicts.has(row.id)), false); },
     link(client) { key.link(client); tell(); }, unlink() { key.unlink(); tell(); }, reload: load,
   };
   storage.onOther?.(load); key.onChange?.(tell); return book;
