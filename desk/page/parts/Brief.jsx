@@ -1,7 +1,7 @@
 import {History} from './History.jsx';
 import React,{useState} from 'react';
 import { exposure,limits } from '../../../shared/rank/exposure.js';
-import { checkpoint,fieldWindows } from '../../../shared/book/windows.js';
+import { fieldQuality,checkpoint,fieldWindows } from '../../../shared/book/windows.js';
 import { Table,LocalFile } from './ReviewTable.jsx';
 import { reload,send } from '../client.js';
 
@@ -46,9 +46,11 @@ export function Daily({d,open}){
       <p>Use the Observation CSV and the start date in Muscat. Missing today may mean the observation is still due. Future days are excluded.</p>
       {start&&<LocalFile key={start} label="Field records CSV" accept=".csv" parse={async f=>{
         const text=await f.text();
-        return {...checkpoint(text,days),rows:fieldWindows(text,days)};
-      }}>{({ledger,summaries,ignored,rows})=><>
+        return {quality:fieldQuality(text,days),...checkpoint(text,days),rows:fieldWindows(text,days)};
+      }}>{({quality,ledger,summaries,ignored,rows})=><>
         <p>{ignored} future or out-of-window rows excluded. Recorded means source and rank date present with no reported gap. Coverage alone cannot establish prototype readiness.</p>
+        <p>Calendar lag includes weekends and holidays. Repeated closes do not establish a refresh failure.</p>
+        <Table name="field quality" columns={["Day","Rank date","Lag days","Ranked","Shares","Coverage %","Facts","Answers","Review"]} rows={quality}/>
         <Table name="checkpoint assessment" columns={['Day','End','Recorded','Missing','Review','Pending','Assessment']} rows={summaries}/>
         <Table name="observation ledger" columns={['Date','State','Rank date','Gap']} rows={ledger}/>
         <Table name="briefing windows" columns={['Day','Through','Observed','Closes','Duplicates','Review','Missing','Future']} rows={rows}/></>}</LocalFile>}

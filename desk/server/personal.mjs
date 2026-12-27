@@ -1,3 +1,4 @@
+import {attribution} from '../../shared/rank/attribution.js';
 import {benchmarks,history} from './reviewhistory.mjs';
 import {retention,savedReview} from './retention.mjs';
 import {issuerMention} from '../../shared/rank/context.js';
@@ -61,7 +62,9 @@ function coverage(store, today, holdings) {
     .filter(r => held.has('NSE_EQ|' + r.isin)).map(r => ({ day:istDate(r.at), site:'NSE', title:r.subject,
       url:r.link, companies:[held.get('NSE_EQ|' + r.isin)] }));
   const items = [...notices,...news,...local].filter(s => s.day <= today && s.day >= start);
-  return { start, dates:new Set(items.map(s => s.day)).size, stories:matchStories(items,holdings) };
+  const identity=items.flatMap(s=>[...new Set(s.companies)].filter(k=>k&&heldHas(k)).map(k=>[s.day,k,attribution(k,s.title),s.title,s.url]));
+  function heldHas(k){return [...held.values()].includes(k);}
+  return { identity,start, dates:new Set(items.map(s => s.day)).size, stories:matchStories(items,holdings) };
 }
 
 export function personalBrief({store,clock,portfolio}) {

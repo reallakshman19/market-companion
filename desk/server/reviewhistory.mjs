@@ -1,3 +1,4 @@
+import {chain,datedBook} from './datedBook.mjs';
 import {dayNumber,dayText} from './clock.mjs';
 
 export function benchmarks(store){
@@ -28,13 +29,21 @@ export function history(store,holdings,today,{windows,indices}){
     const basket=complete?book.reduce((s,h,i)=>s+prices[i]*h.qty,0):null;
     return [dayText(day),basket,...prices.slice(book.length).map(v=>v>0?v:null)];
   });
+  const dated=datedBook(store,dates),returns=[];
   const names=['Current units',...keys],rows=[];
   for(const n of new Set(windows)){
     const span=paths.slice(-n-1);
+    const levels=chain(dated.ledger.slice(-n-1));
+    const result=levels.length===n+1?measures(levels):[null,null,null];
+    const spreads=keys.map((_,i)=>{
+      const index=measures(span.map(row=>row[i+2]))[0];
+      return index==null||result[0]==null?null:result[0]-index;
+    });
+    returns.push([n,...result,...spreads,result[0]==null?'Incomplete':'Calculated']);
     const matched=span.length===n+1&&span.every(r=>r.slice(1).every(v=>v>0));
     const stats=names.map((_,i)=>span.length===n+1?measures(span.map(r=>r[i+1])):[null,null,null]);
     names.forEach((name,i)=>rows.push([n,name,span[0]?.[0],span.at(-1)?.[0],...stats[i],
       i&&matched?stats[0][0]-stats[i][0]:null,stats[i][0]==null?'Incomplete':matched?'Paired':'Unpaired']));
   }
-  return {names,paths,rows,positions:book.map(h=>[h.symbol,h.key,h.qty]),omitted:holdings.length-book.length};
+  return {dated,returns,names,paths,rows,positions:book.map(h=>[h.symbol,h.key,h.qty]),omitted:holdings.length-book.length};
 }

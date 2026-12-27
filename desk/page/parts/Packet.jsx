@@ -67,6 +67,10 @@ export function Packet({d,h,index,amounts,story,list,setList,attach}) {
       <p>Quarter sum ₹{packet.analysis.bridge.total.toFixed(3)} · imported trailing EPS ₹{company.eps??'—'} · quarterly P/E {packet.analysis.bridge.pe?.toFixed(3)??'—'}. Confirm dilution, bonus adjustments and currency. Neither series overwrites the other.</p>
       <Table name="quarterly comparison" columns={['End','EPS ₹','Source']} rows={packet.analysis.bridge.rows.map(r=>[r.end,r.eps,r.source])}/>
     </details>:<p>Quarter series incomplete or incompatible. Use four consecutive INR quarter ends and HTTPS sources.</p>)}
+    {packet.analysis.epsAudit?.length>0&&<details open><summary>Basic and diluted EPS</summary>
+      <p>For each comparison quarter supply basic, eps (diluted), basis “consolidated diluted”, currency, end and source. A rounded match alone does not establish a vendor’s method.</p>
+      <Table name="accounting audit" columns={['Quarter','Feed','Issuer basic','Issuer diluted','Feed − basic','Feed − diluted','Matches','Filing']} rows={packet.analysis.epsAudit}/>
+    </details>}
     {packet.analysis.bases?.length>0&&<details open><summary>Valuation bases · {company.day} · ₹{company.price}</summary>
       <p>All INR multiples use one close. A matching multiple checks arithmetic only. Quarterly sums can differ from reported trailing EPS due to share weights and adjustments.</p>
       <Table name="valuation bases" columns={['Basis','Date','EPS ₹','Repriced P/E','Published P/E','Difference x','Status','Source']} rows={packet.analysis.bases}/>
@@ -89,7 +93,7 @@ export function Packet({d,h,index,amounts,story,list,setList,attach}) {
     <p>{packet.sentiment.map(s=>s.relation+' · '+s.events+' events · context '+(s.direction?.toFixed(2)??'—')+' · mean tone '+(s.meanTone?.toFixed(2)??'unavailable')).join(' / ')}</p>
     <details><summary>{packet.news.length} events · {d.dates}/30 source days · headline tone</summary>
       <p>Context rules mark mixed signals zero. Compare with assistant interpretations below. Screening only. Keyword tone from −3 to +3. Ambiguous and neutral headlines can both score zero. Grouped articles share one mean vote.</p>
-      <Table name="event sources" columns={['ID','Date','Relation','Context','Reason','Tone','Sources','Headline','URL']} rows={packet.news.map(n=>[n.id,n.day,n.relation,n.signal,n.reason,n.tone,n.sources.length,n.sources[0].title,n.sources[0].url])}/>
+      <Table name="event sources" columns={['ID','Date','Relation','Issuers','Scope','Context','Reason','Tone','Sources','Headline','URL']} rows={packet.news.map(n=>[n.id,n.day,n.relation,n.issuers.join(', '),n.scope,n.signal,n.reason,n.tone,n.sources.length,n.sources[0].title,n.sources[0].url])}/>
     </details>
     <p>{packet.run} · {packet.workflow} · {amounts?'Includes position sizes':'Position sizes excluded'}</p>
     <label><input type="checkbox" checked={keep} onChange={e=>{
@@ -105,7 +109,7 @@ export function Packet({d,h,index,amounts,story,list,setList,attach}) {
     {h&&<button onClick={()=>retain(true)}>Link snapshot to journal</button>}
     {error&&<p role="alert">{error}</p>}
     {checked?.events.length>0&&<p>Reviewed {checked.events.length}/{packet.news.length} events · {checked.events.filter(row=>row[2]!==row[3]).length} rule disagreements. Open the source before relying on either reading.</p>}
-    {checked?.events.length>0&&<Table name="context review" columns={['Event','Relation','Rule','Assistant','Reason · unverified','Source']} rows={checked.events}/>}
+    {checked?.events.length>0&&<Table name="context review" columns={['Event','Relation','Rule','Assistant','Reason · unverified','Source','Issuer','Impact','Extract','Trace']} rows={checked.events}/>}
     <details><summary>Compare a second assistant</summary>
       <textarea aria-label="Second assistant JSON" rows={4} value={second} onChange={e=>compare(e.target.value)}/>
       {secondError&&<p role="alert">{secondError}</p>}

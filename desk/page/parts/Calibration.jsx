@@ -9,7 +9,8 @@ export function Calibration({stories}){
     <Table name="blind events" columns={['Day','URL','Title','A','B']} rows={rows}/>
     <LocalFile key={JSON.stringify(rows.map(r=>r.slice(0,3)))} label="Scored events CSV" accept=".csv" parse={async f=>calibration(stories,await f.text())}>{r=><>
       <p>Signal vs A · {r.a} · Signal vs B · {r.b} · A vs B · {r.agreement}</p>
-      <Table name="signal audit" columns={['Day','URL','Title','A','B','Signal','Reason','Result']} rows={r.rows}/>
+      <Table name="class recall" columns={['Reader A','Count','Correct within class']} rows={r.recall}/>
+      <Table name="signal audit"  columns={['Day','URL','Title','A','B','Signal','Reason','Result']} rows={r.rows}/>
     </>}</LocalFile>
   </details>;
 }

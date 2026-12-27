@@ -66,3 +66,28 @@ export function checkpoint(text,days){
   });
   return {ledger,summaries,ignored:data.filter(r=>!days.some(d=>d.day===r['Date (Muscat)']&&!d.future)).length};
 }
+
+export function fieldQuality(text,days){
+  const rows=readTable(text,['Date (Muscat)','Observation source','Rank date','Evidence gap']);
+  const used=new Set();
+  return days.flatMap(({day,future})=>{
+    if(future)return [];
+    const records=rows.filter(r=>r['Date (Muscat)']===day);
+    return records.map(r=>{
+      const close=r['Rank date'],valid=validDay(close)&&close<=day;
+      const lag=valid?(Date.parse(day)-Date.parse(close))/86400000:null;
+      const repeated=valid&&used.has(close);
+      if(valid)used.add(close);
+      const count=k=>/^\d+$/.test(r[k])?Number(r[k]):null;
+      const ranked=count('Ranked shares'),total=count('Shares'),facts=count('Fact rows'),answers=count('Answer rows');
+      const notes=[];
+      if(!valid||!r['Observation source'])notes.push('Check date or source');
+      if(records.length>1)notes.push('Duplicate date');
+      if([ranked,total,facts,answers].includes(null)||ranked>total)notes.push('Check counts');
+      if(ranked===0)notes.push('No ranked shares');
+      if(repeated)notes.push('Repeated close');
+      if(r['Evidence gap']&&!/^(none|no|0|—)$/i.test(r['Evidence gap']))notes.push('Reported gap');
+      return [day,close,lag,ranked,total,total&&ranked!=null&&ranked<=total?100*ranked/total:null,facts,answers,notes.join(', ')||'Review source'];
+    });
+  });
+}

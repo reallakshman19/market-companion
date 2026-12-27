@@ -2,6 +2,7 @@ import React,{useState} from 'react';
 import {send} from '../client.js';
 import {Table} from './ReviewTable.jsx';
 
+const tidy=rows=>rows.map(row=>row.map(v=>Number.isFinite(v)?+v.toFixed(6):v));
 export function History({d}){
   const [r,set]=useState(null),[error,say]=useState(''),[busy,wait]=useState(false);
   async function run(e){
@@ -24,7 +25,17 @@ export function History({d}){
     {error&&<p role="alert">{error}</p>}
     {r&&<>
       <p>{r.positions.length} positions · {r.omitted} omitted · sample standard deviation of daily simple returns · worst decline from running peak · excess equals basket return less index. Missing prices suppress paired comparisons.</p>
-      <Table name="historical risk" columns={['Sessions','Series','Start','End','Return %','Daily SD %','Drawdown %','Excess pp','Coverage']} rows={r.rows}/>
+      <details open><summary>Dated holdings and cash</summary>
+        <p>Share accounts, including recorded dividends and charges. Each step divides closing net assets plus withdrawals by prior net assets plus deposits. Non-trading-day entries roll to the next session. First row includes opening movements. Benchmarks use price returns only.</p>
+        {r.dated.reason&&<p className="ms-warn">{r.dated.reason}</p>}
+        <Table name="dated returns" columns={['Sessions','Return %','Daily SD %','Drawdown %',...r.names.slice(1).map(k=>k+' excess pp'),'Status']} rows={tidy(r.returns)}/>
+        <details><summary>Daily ledger and quantities</summary>
+          <Table name="dated ledger" columns={['Day','Shares','Cash','Deposits','Withdrawals','Net assets','Missing']} rows={tidy(r.dated.ledger)}/>
+          <Table name="dated units" columns={['Day',...r.dated.keys]} rows={r.dated.units}/>
+        </details>
+      </details>
+      <h3>Fixed current quantities</h3>
+      <Table name="historical risk"  columns={['Sessions','Series','Start','End','Return %','Daily SD %','Drawdown %','Excess pp','Coverage']} rows={tidy(r.rows)}/>
       <details><summary>Inspect input series</summary>
         <Table name="risk positions" columns={['Symbol','Key','Units']} rows={r.positions}/>
         <Table name="risk paths" columns={['Day',...r.names]} rows={r.paths}/>

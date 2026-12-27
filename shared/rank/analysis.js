@@ -25,7 +25,7 @@ export function statements(text,asOf){
   }
   return list.map(({symbol,day,price,eps,book,source,quote,years,quarters,comparison,bases})=>({symbol,day,price,eps,book,source,quote,years,
     bases:Array.isArray(bases)?bases.map(({symbol,day,price,eps,pe,currency,basis,source})=>({symbol,day,price,eps,pe,currency,basis,source})):undefined,
-    comparison:Array.isArray(comparison)?comparison.map(({end,eps,currency,source})=>({end,eps,currency,source})):undefined,
+    comparison:Array.isArray(comparison)?comparison.map(({end,eps,currency,source,basic,basis})=>({end,eps,currency,source,basic,basis})):undefined,
     quarters:Array.isArray(quarters)?quarters.map(({end,eps,currency,source})=>({end,eps,currency,source})):undefined}));
 }
 

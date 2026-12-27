@@ -1,3 +1,4 @@
+import {attribution} from './attribution.js';
 // Triage only. Never promote a headline to verified financial evidence.
 export function direction(title){
   const t=title.toLowerCase();
@@ -30,14 +31,17 @@ export function contextReview(p,r){
     if(!event||seen.has(v.id)||![-1,0,1].includes(v.direction)||typeof v.reason!=='string'||!v.reason.trim())
       throw Error('Check event ID, duplicate, direction or rationale');
     seen.add(v.id);
-    return [event.id,event.relation,event.signal,v.direction,v.reason,event.sources[0].url];
+    const witness=typeof v.evidence==='string'&&v.evidence.trim()&&event.sources.find(s=>s.title?.includes(v.evidence));
+    const scope=['issuer','sector','market','uncertain'].includes(v.impact);
+    const linked=event.issuers?.includes(v.issuer)&&scope&&witness;
+    const state=!linked?'Check issuer, scope or quotation':v.impact==='issuer'&&(event.relation==='Sector'||event.scope==='Market context'||(p.focus!=='Portfolio'&&p.focus!==v.issuer))?'Check direct impact':'Text linked · interpretation unverified';
+    return [event.id,event.relation,event.signal,v.direction,v.reason,witness?.url??event.sources[0].url,
+      String(v.issuer??''),String(v.impact??''),String(v.evidence??''),state];
   });
 }
 
 export function issuerMention(symbol,title){
-  if(symbol==='TCS'&&!/tata consultancy/i.test(title)&&/\bTCS (return|filing|collection)|\bTDS (?:and|&) TCS\b|tax collected at source/i.test(title))return false;
-  if(symbol==='ITC'&&!/ITC (?:ltd|limited|hotels|shares)/i.test(title)&&/input tax credit|(?:allows?|denies|claims?) ITC (?:to|on|for)\b/i.test(title))return false;
-  return true;
+  return !attribution(symbol,title).startsWith('Review');
 }
 
 export function reconcileEPS(company,bridge){

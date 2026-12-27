@@ -22,7 +22,11 @@ export function calibration(stories,text){
     rows.push([Day,URL,title,+A,B?+B:null,signal,reason,signal===+A?'Match':'Review']);
   }
   const rate=(n,total)=>total?n+'/'+total+' ('+(100*n/total).toFixed(1)+'%)':'Pending';
-  return {rows,a:rate(first,rows.length),b:rate(second,pairs),agreement:rate(same,pairs)};
+  const recall=[-1,0,1].map(label=>{
+    const subset=rows.filter(r=>r[3]===label);
+    return [label,subset.length,rate(subset.filter(r=>r[5]===label).length,subset.length)];
+  });
+  return {rows,recall,a:rate(first,rows.length),b:rate(second,pairs),agreement:rate(same,pairs)};
 }
 
 export function bases(x,bridge,comparison){

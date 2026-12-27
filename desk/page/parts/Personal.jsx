@@ -1,3 +1,4 @@
+import { Table as IdentityTable } from './ReviewTable.jsx';
 import { Calibration } from './Calibration.jsx';
 import { Daily } from './Brief.jsx';
 import { Restore } from './Restore.jsx';
@@ -62,6 +63,10 @@ function News({d,h,open}) {
       <label>Topic <select value={type} onChange={e=>choose(e.target.value)}>{['All',...new Set(selected.map(s=>s.category))].map(t=><option key={t}>{t}</option>)}</select></label>
       <label>Headline search <input value={search} onChange={e=>find(e.target.value)}/></label></div>
     <p>{rows.length} matching stories · {d.start} to {d.today}. Topics use headline keywords. Sector links indicate shared industries, not a proven financial effect.</p>
+    <details><summary>Check issuer matches · all holdings</summary>
+      <p>Source tags are provisional. Related names and ambiguous tax acronyms marked Review are excluded from that issuer’s news. Other issuers can still match.</p>
+      <IdentityTable name="issuer checks" columns={['Day','Issuer','Decision','Title','URL']} rows={d.identity??[]}/>
+    </details>
     <Calibration stories={rows}/>
     <div className="mc-scroll">{rows.slice(0,limit).map(s=><article key={s.day+s.title}>
       <small>{s.day} · {s.site} · {s.category}</small><div>{link(s)}</div>
