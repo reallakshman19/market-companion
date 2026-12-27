@@ -1,3 +1,4 @@
+import { Packet } from './Packet.jsx';
 import React, { useState } from 'react';
 import { reload, send, useData } from '../client.js';
 import { Table } from './ReviewTable.jsx';
@@ -66,7 +67,7 @@ function News({d,h,open}) {
   </>;
 }
 
-function Research({d,h,story}) {
+function Research({d,h,story,list,setList}) {
   const [index,pick]=useState(0),[amounts,allow]=useState(false),[copied,notice]=useState('');
   const text=researchText(d,index,h,amounts,story);
   return <>
@@ -76,7 +77,7 @@ function Research({d,h,story}) {
     <p>Preview for an external assistant. The text includes company names and up to three links. Journal notes are excluded. Nothing is sent automatically.</p>
     <textarea readOnly aria-label="Research draft" rows="10" value={text}/>
     <button onClick={async()=>{try {await navigator.clipboard.writeText(text);notice('Copied');} catch {notice('Select the text above to copy.');}}}>Copy research draft</button> {copied}
-    <p>Check citations before saving a response in Invest → Answers.</p>
+    <Packet {...{d,h,index,amounts,story,list,setList}}/>
   </>;
 }
 
@@ -148,6 +149,7 @@ function Performance({d,h}) {
 export function Personal() {
   const {data:d,error}=useData('/personal',{on:'trades vault world'});
   const [tab,show]=useState(0), [key,choose]=useState(''), [story,select]=useState(null);
+  const [list,setList]=useState([]);
   if (!d) return <p>{error?.message || 'Preparing your investment review…'}</p>;
   const h=d.book.find(r=>r.key===key);
   const open=(i,id='',s=null)=>{show(i);choose(id);select(s);};
@@ -157,6 +159,6 @@ export function Personal() {
     <div className="mb-tools">{tabs.map((t,i)=><button key={t} aria-pressed={i===tab} onClick={()=>open(i,i===0?'':key)}>{t}</button>)}
       {tab!==0 && <label>Holding <select value={h?.key || ''} onChange={e=>open(tab,e.target.value)}><option value="">All holdings</option>
         {d.book.map(r=><option key={r.key} value={r.key}>{r.symbol}</option>)}</select></label>}</div>
-    <View key={tab+key} d={d} h={h} open={open} story={story}/>
+    <View key={tab+key} d={d} h={h} open={open} story={story} list={list} setList={setList}/>
   </section>;
 }

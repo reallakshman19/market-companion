@@ -1,3 +1,4 @@
+import { events } from '../../shared/rank/events.js';
 /**
  * News for the ranking: the days of Market_DB, the public archive, kept here for good. Where a day is missing there, the headlines
  * this program reads itself step in, with the tone counted from the same words.
@@ -39,10 +40,18 @@ export function createArchive({ store, clock, health, fetchImpl = fetch }) {
   /** { days, bySymbol: Map(symbol, { count, value, rows }), byGroup: Map(group, { count, value }) } */
   function tones() {
     const { rows, days } = stories(), bySymbol = new Map(), byGroup = new Map(), groups = new Map(COMPANIES.map(row => [row.symbol, row.group]));
-    const pairs = new Map();
-    for (const row of rows) for (const symbol of row.companies) { if (!groups.has(symbol)) continue; (bySymbol.get(symbol) ?? bySymbol.set(symbol, []).get(symbol)).push(row); const group = groups.get(symbol); (pairs.get(group) ?? pairs.set(group, new Set()).get(group)).add(row.id);
-      (byGroup.get(group) ?? byGroup.set(group, []).get(group)).push(row.tone); }
-    return { days, bySymbol: new Map([...bySymbol].map(([symbol, list]) => [symbol, { count: list.length, value: pulled(list.map(row => row.tone), 3), rows: list.slice(-20).reverse() }])), byGroup: new Map([...byGroup].map(([group, list]) => [group, { unique: pairs.get(group).size, count: list.length, value: pulled(list, 8) }])) };
+    for (const row of events(rows)) {
+      const seen=new Set();
+      for (const symbol of new Set(row.companies)) {
+        if (!groups.has(symbol)) continue;
+        (bySymbol.get(symbol) ?? bySymbol.set(symbol, []).get(symbol)).push(row);
+        const group=groups.get(symbol);
+        if (seen.has(group)) continue;
+        seen.add(group);
+        (byGroup.get(group) ?? byGroup.set(group, []).get(group)).push(row.tone);
+      }
+    }
+    return { days, bySymbol: new Map([...bySymbol].map(([symbol, list]) => [symbol, { count: list.length, value: pulled(list.map(row => row.tone), 3), rows: list.slice(-20).reverse() }])), byGroup: new Map([...byGroup].map(([group, list]) => [group, { unique: list.length, count: list.length, value: pulled(list, 8) }])) };
   }
   return { refresh, tones, companies: COMPANIES };
 }
