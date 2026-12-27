@@ -1,3 +1,4 @@
+import { Checkpoints } from './Checkpoints.jsx';
 import { Grid, StoryCheck, BasisCheck, CashAudit, CompareRuns, Movers } from './Continuity.jsx';
 import React, { useState } from 'react';
 import { useData, useDocs, useDoc, saveDoc } from '../client.js';
@@ -95,6 +96,7 @@ function Diary() {
       {start && d.start !== start && <p className="ms-warn">This start is unavailable. Showing the latest 14 days.</p>}
       <Grid headings={['Day', 'Market', 'Local activity', 'Jobs', 'Failures', 'Ranking runs', 'Close', 'Facts', 'Usable', 'Issuers']} rows={d.days.map(r =>
         [r.day, r.future ? '—' : r.session ? 'Session' : 'Closed', r.future ? 'Upcoming' : r.runs || r.attempts ? 'Recorded' : 'No run', r.attempts, r.failures, r.runs, r.close, r.facts, r.usable, r.companies])} />
+      <Checkpoints days={d.days} runs={d.runs} />
       <h4>Ranking history by capture date</h4>
       <Grid headings={['Version', 'Captured', 'Close', 'Eligible', 'Universe', 'Top group']} rows={d.runs.map(r => [r.sequence, r.known, r.day, r.ranked, r.total, r.top])} />
       <h4>Closing session checks</h4>

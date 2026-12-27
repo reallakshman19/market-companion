@@ -38,6 +38,7 @@ export function Reconciliation() {
     <p>{data.pending} local receipts pending · last Book stage {data.exchange?.phase ?? 'Unknown'} · retries {data.exchange?.retries ?? 0}</p>
     {data.error && <p className="ms-warn">{data.error}. Sync again to check existing IDs before sending.</p>}
     {data.last && <p>Last Book exchange · {data.last.came} received · {data.last.went} sent · {data.last.recovered ?? 0} pending already on Google · {new Date(data.last.at).toLocaleString()}</p>}
+    {data.archivedAliases > 0 && <p>Stale symbol updates archived locally · {data.archivedAliases}</p>}
     <label>Find a receipt <input type="search" value={filter} onChange={e => setFilter(e.target.value)} placeholder="ID, account, symbol or status" /></label>
     <p role="status">{note}</p>
     <div className="mb-short">{data.items.filter(row => JSON.stringify(row).toLowerCase().includes(filter.toLowerCase())).map(item =>

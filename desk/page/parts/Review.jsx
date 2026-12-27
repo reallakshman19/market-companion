@@ -1,3 +1,4 @@
+import { SettlementSummary, Quarters } from './Checkpoints.jsx';
 import React, { useState } from 'react';
 import { saveDoc, useDoc } from '../client.js';
 import { plainColumns, saveRows } from '../exportRows.js';
@@ -8,6 +9,7 @@ export function Bridge({ input, set }) {
   const trailing = rollingEarnings(input.annualEPS, input.priorHalf, input.latestHalf, input.epsFactor);
   return <details><summary>Trace per-share adjustments</summary>
     <p>Use the statement basis, divide by the shares per original share, then add the documented change per new share. Use 1 for unchanged shares and 0 for no adjustment. A small gap alone cannot verify a reason.</p>
+    <Quarters input={input} set={set} />
     <h4>Trailing EPS from two half years</h4>
     <p>Annual less prior first half plus current first half, divided by the EPS share factor below. Use the same accounting basis throughout. Rounded EPS and changes in weighted shares can affect the result.</p>
     <div className="mb-tools">{[['annualEPS', 'Annual EPS'], ['priorHalf', 'Prior H1 EPS'], ['latestHalf', 'Latest H1 EPS']].map(([key, label]) =>
@@ -50,6 +52,7 @@ export function StatementCheck({ rows }) {
   const cells = rows.map(r => [r.line, r.account, r.symbol, r.kind, r.reported, r.expected, r.gap, r.status]);
   const issues = cells.filter(r => r[6] !== 0);
   return <details open><summary>Settlement check · {rows.length - issues.length} of {rows.length} agree</summary>
+    <SettlementSummary rows={rows} />
     <p>Before grouping or excluding duplicates. Use signed rupees with negative debits. Each line is rounded to the nearest paisa.</p>
     <button type="button" onClick={() => saveRows('settlement', 'csv', plainColumns(columns), cells)}>Export settlement check</button>
     {issues.slice(0, 20).map(r => <p key={r[0]} className="ms-warn">Row {r[0]} · {r[2]} · {r[7]} · gap ₹{fmt(r[6])}</p>)}

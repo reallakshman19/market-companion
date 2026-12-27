@@ -11,7 +11,7 @@ import { conflictingIds, sayingOf, toTrade } from './log.js';
 const BATCH = 400;
 const letterOf = index => (index > 25 ? String.fromCharCode(64 + Math.floor(index / 26)) : '') + String.fromCharCode(65 + index % 26);
 
-export function createSync({ log, google, onRows = () => {}, now = Date.now }) {
+export function createSync({ log, google, reconcileLocal, onRows = () => {}, now = Date.now }) {
   let running = null, prepared = null;
   /** On another sheet every row has to go out again. */
   function turnTo(id) { if (log.state().sheet !== id) { log.resend(); log.setState({ sheet: id, wholeAt: 0, lines: 0, lastId: '', headings: null, altered: [], gone: [] }); } return id; }
@@ -57,6 +57,7 @@ export function createSync({ log, google, onRows = () => {}, now = Date.now }) {
     const unresolved = [...new Map(review.map(row => [JSON.stringify(row), row])).values()];
     log.setState({ review: unresolved });
     for (const row of unresolved) held.add(row.id);
+    const aliases = reconcileLocal?.(seen.rows, held) ?? 0;
     const matched = [...met].filter(each => mine.has(each) && !held.has(each) && !altered.some(a => a.mine.id === each));
     const pending = new Set(log.unsent().map(row => row.id));
     const recovered = matched.filter(each => pending.has(each)).length;
@@ -74,7 +75,7 @@ export function createSync({ log, google, onRows = () => {}, now = Date.now }) {
     const waiting = log.unsent().filter(row => !held.has(row.id) && !met.has(row.id));
     for (let at = 0; at < waiting.length; at += BATCH) { const part = waiting.slice(at, at + BATCH); phase('Sending', part.length); await google.append(id, 'book', part, seen.headings); log.sent(part.map(row => row.id)); }
     const at = now();
-    log.setState({ at, exchange: { phase: 'Complete', started, retries, pending: 0 }, receipt: { at, recovered, came: fresh.length, went: waiting.length }, error: null });
+    log.setState({ at, exchange: { phase: 'Complete', started, retries, pending: 0 }, receipt: { at, recovered, aliases, came: fresh.length, went: waiting.length }, error: null });
     return { review: unresolved.length, came: fresh.length, went: waiting.length, altered: altered.length, gone: gone.length };
   }
   return {

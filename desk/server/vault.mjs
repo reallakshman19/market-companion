@@ -2,6 +2,7 @@
  * Market_Vault on this PC: signs in to Google, keeps the log of the book, and brings log and sheet together.
  * The key to Google stays in the private folder. It goes to Google and nowhere else.
  */
+import { localAliases } from './reconnect.mjs';
 import { missingProjections } from './restore.mjs';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -139,7 +140,23 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
     if (left) say(`${left} rows of the sheet can't be read`);
     live.tell('vault', {});
   }
-  const sync = createSync({ log, google, onRows: take, now: clock.now });
+  function bookExchange(transport) {
+    return createSync({ log, google: transport, onRows: take, now: clock.now,
+      reconcileLocal(remote, held) {
+        if (!log.unsent().some(row => row.by === "pc" && row.replaces)) return 0;
+        const aliases = localAliases(all(), remote, held, symbol =>
+          symbols.bySymbol(symbol) ?? store.get("SELECT key,symbol FROM instruments WHERE symbol=? AND key LIKE 'NSE_EQ|%' LIMIT 1", symbol));
+        if (aliases.length) store.together(() => {
+          for (const row of aliases) {
+            store.putDoc('localAlias', row.id, { receipt: row });
+            store.run('DELETE FROM book_log WHERE id=? AND sent=0', row.id);
+          }
+          take(aliases, true);
+        });
+        return aliases.length;
+      } });
+  }
+  const sync = bookExchange(google);
 
   // ---- the tabs that only the app fills ----
   function portfolioRows() {
@@ -214,7 +231,7 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
     changed() { if (record() && timer && key.status().ready) { clearTimeout(soon); soon = setTimeout(quietly, 3_000); soon.unref?.(); } },
     /** Something for the sheet has changed that isn't part of the book. */
     nudge() { if (timer && key.status().ready) { clearTimeout(soon); soon = setTimeout(quietly, 3_000); soon.unref?.(); } },
-    record, run, look: async () => ({ rows: (await Promise.all(waiting().map(row => look(row)))).map(hideTrade) }), check: async (id, change) => hideTrade(await look(waiting().find(row => row.id === String(id)) ?? refuse('That row is no longer waiting', 404), change)),
+    record, run, bookExchange, look: async () => ({ rows: (await Promise.all(waiting().map(row => look(row)))).map(hideTrade) }), check: async (id, change) => hideTrade(await look(waiting().find(row => row.id === String(id)) ?? refuse('That row is no longer waiting', 404), change)),
     receive,
     async decide({ add = [], leave = [], costs = [], changes = {} }) {
       const rows = waiting(), wanted = rows.filter(row => add.includes(row.id)), seen = await Promise.all(wanted.map(row => look(row, changes[row.id]))), good = seen.filter(row => row.state === 'ok' || (row.state === 'here' && changes[row.id]?.again)), here = seen.filter(row => row.state === 'here' && !good.includes(row)).map(row => row.id), out = [...rows.filter(row => leave.includes(row.id)).map(row => row.id), ...here];
@@ -231,7 +248,7 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
     signedIn: () => { live.tell('vault', {}); quietly({ whole: true }); },
     receipts() {
       const rows = all(), state = log.state();
-      return { ...reconcile(rows, state), missing: missingProjections(store, rows, state) };
+      return { ...reconcile(rows, state), archivedAliases: store.get("SELECT count(*) AS n FROM docs WHERE kind='localAlias'").n, missing: missingProjections(store, rows, state) };
     },
     restoreLocal(receipt) {
       const rows = all(), state = log.state();

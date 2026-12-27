@@ -1,3 +1,4 @@
+import { receiptStatus } from '../../../shared/book/review.js';
 import { Notice, Bridge } from './Review.jsx';
 import { deduction } from '../../../shared/book/evidence.js';
 import React, { useState } from 'react';
@@ -33,9 +34,11 @@ function Dividend({ event }) {
     <div className="mb-tools">{field('ex', 'Ex-date', 'date')}{field('rate', 'Dividend per share', 'number')}
       {field('source', 'Announcement URL', 'url')}{field('credit', 'Bank credit', 'number')}
       {field('withheld', 'Tax withheld', 'number')}{field('otherFees', 'Other deductions', 'number')}{field('reference', 'Voucher reference', 'text')}
+      {field('creditDate', 'Bank credit date', 'date')}{field('bankReference', 'Redacted bank reference', 'text')}
       <button type="button" onClick={async () => {
         try { await saveDoc('settings', key, data); say('Saved locally'); } catch (e) { say(e.message); }
       }}>Save check</button> {message}</div>
+    <p>{receiptStatus(event, data)} · use short labels without personal or account numbers.</p>
     <p>{audit ? 'Credit gap ₹' + fmt(audit.creditGap) + ' · deduction gap ₹' + fmt(audit.feeGap) : 'Enter bank credit, withholding and other deductions separately'} · {data.reference?.trim() ? 'Verify voucher' : 'Voucher missing'}</p>
     <p>{valid ? fmt(prior.qty) + ' eligible · expected ₹' + fmt(projected) + ' · gross gap ₹' + fmt(event.gross - projected) :
       'Check ex-date, rate and earlier holdings'} · recorded ₹{fmt(event.gross)} · deducted ₹{fmt(event.charges)} · net ₹{fmt(net)}
