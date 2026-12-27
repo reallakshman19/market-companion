@@ -8,7 +8,7 @@ import zlib from 'node:zlib';
 import { openBook, readCount } from '../public/jobs/book.mjs';
 import { problemIn, checkFolder } from '../public/jobs/check.mjs';
 import { collect, readDay } from '../public/jobs/collect.mjs';
-import { readPolicyRates, readReleases, readTime, rbiReleases } from '../public/jobs/feeds.mjs';
+import { rbiReleases, readOffices, readPolicyRates, readRatesFile, readReleases, readTime } from '../public/jobs/feeds.mjs';
 import { readRows, unzipOne } from '../public/jobs/gdelt.mjs';
 import { siteOf, wantedOutlet } from '../public/jobs/outlets.mjs';
 import { makeStory, plainUrl, recordId } from '../public/jobs/story.mjs';
@@ -94,6 +94,14 @@ test('official releases, rates and times are read, and other ministries left out
   assert.deepEqual(rbiReleases('<rss version="2.0"><channel><item><title>Sample release</title><link>http://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=64250</link><pubDate>Fri, 25 Dec 2026 01:00:00</pubDate></item></channel></rss>').map(row => [row.id, row.day, row.url.slice(0, 8)]), [['rbi64250', '2026-12-25', 'https://']]);
   assert.equal(readTime('Fri, 25 Dec 2026 05:30:00'), Date.parse('2026-12-25T00:00:00Z')); assert.equal(readTime('Fri, 25 Dec 2026 05:30:00 +0530'), Date.parse('2026-12-25T00:00:00Z'));
   assert.deepEqual(readPolicyRates('FREQ,REF_AREA,TIME_PERIOD,OBS_VALUE\nD,IN,2026-01-02,6\nD,IN,2026-01-01,6\nD,IN,2026-01-03,5.75\nD,IN,2026-01-04,NaN\n'), [['2026-01-01', 'IN', 6], ['2026-01-03', 'IN', 5.75]]);
+});
+
+test('policy rates come from the file of BIS when its service is down', async () => {
+  const file = 'STRUCTURE,FREQ:Frequency,REF_AREA:Reference area,TIME_PERIOD:Time period or range,OBS_VALUE:Observation Value,TITLE:Title\nx,D: Daily,IN: India,2026-01-01,6,"a, b"\nx,D: Daily,IN: India,2026-01-02,5.75,t\nx,M: Monthly,IN: India,2026-01,9,t\nx,D: Daily,IN: India,2015-12-31,8,t\nx,D: Daily,BR: Brazil,2026-01-01,15,t\nx,D: Daily,US: United States,2026-01-02,NaN,t\nx,D: Daily,US: United States,2026-01-03,4,t\n', rates = [['2026-01-01', 'IN', 6], ['2026-01-02', 'IN', 5.75], ['2026-01-03', 'US', 4]];
+  for (const method of [0, 8]) assert.deepEqual(await readRatesFile(zip(file, method)), rates); await assert.rejects(readRatesFile(zip('a,b\n1,2\n')), /another table/);
+  const asked = [], fetchImpl = async url => { asked.push(url); return url.startsWith('https://data.bis.org/') ? new Response(zip(file)) : new Response('', { status: 503 }); }, told = await readOffices({ fetchImpl, wait: async () => {}, say: () => {} });
+  assert.deepEqual(told.tables.rates, rates); assert.ok(!told.failed.includes('BIS')); assert.equal(asked.filter(url => url.includes('stats.bis.org')).length, 3);
+  const ready = []; await readOffices({ fetchImpl: async url => { ready.push(url); return url.includes('stats.bis.org') ? new Response('REF_AREA,TIME_PERIOD,OBS_VALUE\nIN,2026-01-01,6\n') : new Response('', { status: 503 }); }, wait: async () => {}, say: () => {} }); assert.ok(!ready.some(url => url.startsWith('https://data.bis.org/')), 'the large file is only read when it is needed');
 });
 
 test('a whole run: files are written once, checked, and a second run changes nothing', async t => {

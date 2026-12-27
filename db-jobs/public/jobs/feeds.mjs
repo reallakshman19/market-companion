@@ -2,6 +2,10 @@
  * What public offices publish themselves: press releases, policy rates and inflation.
  * News outlets' own feeds are not read here. Mint and BusinessLine refuse this job (403), and that is respected.
  */
+import readline from 'node:readline';
+import { Readable } from 'node:stream';
+import zlib from 'node:zlib';
+import { packedOne } from './gdelt.mjs';
 import { cleanTitle } from './words/headline.js';
 import { INDIA } from './story.mjs';
 
@@ -61,6 +65,18 @@ export function readPolicyRates(csv) {
   const rows = lines.filter(line => /^[\d.-]+$/.test(line[value])).map(line => [line[day], line[area], Number(line[value])]).filter(row => Number.isFinite(row[2])).sort((a, b) => (a[1] + a[0] < b[1] + b[0] ? -1 : 1));
   return rows.filter((row, index) => index === 0 || rows[index - 1][1] !== row[1] || rows[index - 1][2] !== row[2]);
 }
+const AREAS = ['IN', 'US', 'XM', 'GB', 'JP', 'CN'], SINCE = '2016-01-01', BIS = 'https://stats.bis.org/api/v1/data/WS_CBPOL/', BIS_FILE = 'https://data.bis.org/static/bulk/WS_CBPOL_csv_flat.zip';
+/** The same from the file BIS offers for download. Unpacked it is very large, so it is read line by line. */
+export async function readRatesFile(bytes) {
+  const { method, body } = packedOne(bytes), source = Readable.from([body]), text = method === 8 ? source.pipe(zlib.createInflateRaw()) : source, rows = []; let at = null;
+  if (method === 8) source.on('error', error => text.destroy(error));
+  for await (const line of readline.createInterface({ input: text, crlfDelay: Infinity })) {
+    const cells = line.split(',', 12);
+    if (!at) { at = ['FREQ', 'REF_AREA', 'TIME_PERIOD', 'OBS_VALUE'].map(name => cells.findIndex(cell => cell.replace(/^\uFEFF/, '').split(':')[0] === name)); if (at.includes(-1)) throw new Error('sent another table'); continue; }
+    const [often, area, day, value] = at.map(index => String(cells[index] ?? '').split(':')[0]); if (often === 'D' && AREAS.includes(area) && /^\d{4}-\d\d-\d\d$/.test(day) && day >= SINCE) rows.push([area, day, value].join(','));
+  }
+  if (!rows.length) throw new Error('has no daily rates in its file'); return readPolicyRates(['REF_AREA,TIME_PERIOD,OBS_VALUE', ...rows].join('\n'));
+}
 export function readInflation(json) {
   const rows = JSON.parse(json)?.[1];
   if (!Array.isArray(rows)) throw new Error('sent another table');
@@ -74,7 +90,11 @@ export async function readOffices({ now = Date.now(), fetchImpl = fetch, wait, s
   await Promise.all([
     ask('RBI', async () => { releases.push(...rbiReleases(await getText(RBI, { fetchImpl, wait }))); }),
     ask('PIB', async () => { let last; for (const url of PIB) { try { releases.push(...readReleases(await getText(url, { fetchImpl, wait }))); return; } catch (error) { last = error; } } throw last; }),
-    ask('BIS', async () => { tables.rates = readPolicyRates(await getText(`https://stats.bis.org/api/v1/data/WS_CBPOL/D.IN+US+XM+GB+JP+CN?startPeriod=2016-01-01&format=csv`, { fetchImpl, wait })); }),
+    ask('BIS', async () => { 
+      try { tables.rates = readPolicyRates(await getText(`${BIS}D.${AREAS.join('+')}?startPeriod=${SINCE}&format=csv`, { fetchImpl, wait })); return; } catch (error) { say(`BIS: ${String(error.message).slice(0, 160)}. Reading its file instead`); }
+      const reply = await fetchImpl(BIS_FILE, { signal: AbortSignal.timeout(60_000), headers: { 'User-Agent': 'Market_DB news archive' } }); if (!reply.ok) throw new Error('answered ' + reply.status);
+      const bytes = Buffer.from(await reply.arrayBuffer()); if (bytes.length > 40 * 1024 * 1024) throw new Error('sent too much'); tables.rates = await readRatesFile(bytes);
+    }),
     ask('World Bank', async () => { tables.inflation = readInflation(await getText('https://api.worldbank.org/v2/country/IND;USA;GBR;JPN;CHN;OMN/indicator/FP.CPI.TOTL.ZG?format=json&per_page=200&date=2010:' + new Date(now).getUTCFullYear(), { fetchImpl, wait })); }),
   ]);
   return { releases: releases.filter(isRelease), tables, failed };
