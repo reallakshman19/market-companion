@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { checkAnswer, citedIn, figuresIn, readPasted, sinceThen } from '../../shared/rank/answers.js';
 import { FIGURES } from '../../shared/rank/facts.js';
-import { measuresFor } from '../../shared/rank/formula.js';
+import { measuresFor, rate } from '../../shared/rank/formula.js';
 import { toLookUp } from '../../shared/rank/lookup.js';
 import { homeFolder } from '../server/config.mjs';
 import { EVENING, LOOKUP, SETUP, setupFor, TOP3, withoutSheet } from '../../shared/vault/kit.js';
@@ -32,6 +32,9 @@ test('a pasted answer, and the way a suggestion went', () => {
   // The daily task names exactly the figures that bring a company to a place, for a bank and for the others.
   const group = start => LOOKUP.split('\n').find(line => line.includes(start)).split(start)[1].split('; ').map(name => name.trim()), every = group('Every company: ');
   for (const [money, start] of [[false, 'not a bank or lender: '], [true, 'it is a bank or lender: ']]) assert.deepEqual([...every, ...group(start)].sort(), toLookUp({ missing: measuresFor(money).filter(item => ['business', 'price'].includes(item.part) || /^(?:Promoters|Foreign)/.test(item.name)).map(item => item.name), money }).first.sort());
+  // One missing figure keeps a company without a place, and the two spare ones bring it back, as the text says.
+  const known = { close: 100, sma200: 95, month6: 0.05, high52: 120, atr: 2, announced: { points: 0, words: '' }, tone: { value: 0, count: 1 }, sectorTone: { value: 0 }, sales3y: 10, profit3y: 10, roce: 15, cashToProfit: 90, liabilityRatio: 40, pe: 20 };
+  assert.equal(rate({ ...known, sectorPe: 25 }).ranked, true); assert.equal(rate(known).ranked, false); assert.equal(rate({ ...known, promotersChange: 0, foreignChange: 1 }).ranked, true); assert.ok(LOOKUP.includes('Promoters, change in a year; Foreign funds, change in a year'));
   assert.ok([...every, ...group('not a bank or lender: '), ...group('it is a bank or lender: ')].every(name => FIGURES[name]));
   for (const text of [SETUP, TOP3, EVENING, LOOKUP]) assert.ok(text.length > 100 && !/[₹$]|\bRs\b/.test(text));
 });
