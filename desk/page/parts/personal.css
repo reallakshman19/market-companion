@@ -19,3 +19,4 @@
 .mc-personal .mc-down {color:var(--ms-down,#e8746b)}
 .ms.mb .mc-personal .mc-cards button {justify-items:start;align-content:start}
 .mc-personal .mc-scroll th {position:sticky;top:0;background:var(--bg-secondary);z-index:1}
+.ms.mb .mc-personal .study-scroll table {font-size:14px}
