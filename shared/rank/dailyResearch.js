@@ -1,6 +1,6 @@
 import {annual,risk} from './valuationStudy.js';
-import {business} from './monitor.js';
-import {validDay} from './facts.js';
+import {events} from './economicEvents.js';
+export {events};
 
 const finite=Number.isFinite;
 const ratio=(a,b)=>finite(a)&&finite(b)&&b>0?a/b:null;
@@ -10,25 +10,6 @@ const month=s=>{
 };
 const serial=s=>new Date(month(s)).getUTCFullYear()*12+new Date(month(s)).getUTCMonth();
 const comparable=x=>x?.basis==='consolidated'&&x.months===12;
-const tokens=s=>new Set(s.toLowerCase().match(/[\p{L}\d]+/gu)?.filter(t=>t.length>2||/^\d/.test(t))??[]);
-export function events(stories,key,symbol,through){
-  const groups=[],seen=new Set();
-  for(const s of stories.filter(x=>x.direct.includes(key)&&validDay(x.day)&&x.day<=through).sort((a,b)=>b.day.localeCompare(a.day))){
-    if(seen.has(s.url))continue;
-    seen.add(s.url);
-    const words=tokens(s.title),digits=s.title.match(/\d+(?:\.\d+)?/g)?.join(',');
-    const [direction,reason]=business(symbol,s.title);
-    const match=groups.find(g=>{
-      if(Date.parse(g.day)-Date.parse(s.day)>86400000||digits!==g.digits||direction!==g.direction)return false;
-      const n=[...words].filter(x=>g.words.has(x)).length;
-      return g.title===s.title||n>=5&&n/(words.size+g.words.size-n)>=0.65;
-    });
-    const report={day:s.day,title:s.title,url:s.url,mentions:s.names};
-    if(match)match.sources.push(report);
-    else groups.push({words,digits,title:s.title,day:s.day,direction,reason,sources:[report]});
-  }
-  return groups.map(g=>({id:symbol+'|'+g.day+'|'+g.sources[0].url,day:g.day,direction:g.direction,reason:g.reason,sources:g.sources}));
-}
 export function interpretations(list,groups){
   if(!Array.isArray(list)||new Set(list.map(x=>x.id)).size!==list.length)throw Error('Return unique event IDs');
   return list.map(x=>{
@@ -72,13 +53,13 @@ export const questions=[
  ['Did it outperform Nifty 50?','excess'],['What threatens the thesis?','adverse'],['Which events require review?','events'],
  ['Which positive developments could offset risks?','positive']
 ];
-export function daily(d,data,n,rules=[]){
+export function daily(d,data,n,rules=[],grouping){
   const total=d.book.reduce((s,h)=>s+(finite(h.value)&&h.value>0?h.value:0),0);
   return data.rows.flatMap(r=>{
     const h=d.book.find(x=>x.key===r.key);
     if(!h)return [];
     const v=valuation(r),last=v.history.at(-1),prior=v.history.at(-2),q=r.quarters.at(-1);
-    const groups=events(d.stories,h.key,h.symbol,d.today);
+    const groups=events(d.stories,h.key,h.symbol,d.today,grouping);
     const stats=data.index.at(-1)?.day===v.day?risk(r.prices,data.index,n):null;
     const metrics={...last,...v,...stats,gnpa:q?.gnpa,nnpa:q?.nnpa,impact:h.impact,weight:ratio(h.value,total)*100,
       events:groups.length,adverse:groups.filter(g=>g.direction<0).length,positive:groups.filter(g=>g.direction>0).length};

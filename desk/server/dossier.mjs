@@ -1,3 +1,4 @@
+import {researchLog} from './researchLog.mjs';
 import {dayNumber} from './clock.mjs';
 import {periodOf,periodText,periodsOf} from './calc/company.mjs';
 import {validDay} from '../../shared/rank/facts.js';
@@ -68,5 +69,6 @@ export async function dossier({store,portfolio,companies,symbols,clock},body={})
     rows.push({...combine(r,p),key:h.key,symbol:h.symbol,prices:prices(h.key),
       status:problem?'Refresh incomplete':p.incomeAt?'Cache checked '+new Date(p.incomeAt).toISOString().slice(0,10):'No provider history'});
   }
-  return {rows,index:prices(benchmarks[0]),today};
+  const log=researchLog(store,today,held,body);
+  return {rows,index:prices(benchmarks[0]),today,log:log.finish?log.finish(rows):log};
 }
