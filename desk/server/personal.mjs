@@ -97,6 +97,11 @@ export function personalRoutes(app) {
   const position = key => portfolio.overview(null).holdings.find(h => h.key === key) ?? bad('Refresh and select a current holding.');
   return {
     ...retention(store),
+    'POST /personal/series':({body})=>{
+      const {keys,day}=body;
+      if(!Array.isArray(keys)||keys.some(k=>!/^NSE_EQ[|]IN[A-Z0-9]{10}$/.test(k))||!validDay(day)||day>clock.today())bad('Check research identifiers and date');
+      return Object.fromEntries([...new Set([...keys,'NSE_INDEX|Nifty 50','NSE_INDEX|Nifty 500'])].map(k=>[k,{symbol:store.get('SELECT symbol FROM instruments WHERE key=?',k)?.symbol,prices:store.all('SELECT day,c FROM candles_day WHERE key=? AND day<=? ORDER BY day DESC LIMIT 253',k,dayNumber(day)).reverse()}]));
+    },
     'POST /personal/history':({body})=>history(store,portfolio.overview(null).holdings,clock.today(),body),
     'GET /personal': () => personalBrief(app),
     'POST /personal/note': ({body}) => {

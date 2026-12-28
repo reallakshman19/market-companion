@@ -1,3 +1,4 @@
+import {Analysis} from './Analysis.jsx';
 import {Reliability} from './Reliability.jsx';
 import {Field} from './Field.jsx';
 import {Lab} from './Lab.jsx';
@@ -32,6 +33,7 @@ export function Daily({d,open}){
   }
   return <section>
     <h3>Daily review · {d.today}</h3>
+    <Analysis d={d}/>
     <Lab d={d}/>
     <Field d={d}/>
     <Reliability d={d}/>
