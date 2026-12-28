@@ -1,3 +1,4 @@
+import {Reliability} from './Reliability.jsx';
 import {Field} from './Field.jsx';
 import {Lab} from './Lab.jsx';
 import {History} from './History.jsx';
@@ -33,6 +34,7 @@ export function Daily({d,open}){
     <h3>Daily review · {d.today}</h3>
     <Lab d={d}/>
     <Field d={d}/>
+    <Reliability d={d}/>
     <p><b>Exposure</b> · Largest holding {risk.top??'—'} · largest sector {risk.sector??'—'} · {warnings.length} limits to review</p>
     <details><summary>Risk and personal limits · {risk.priced} priced · {risk.missing} omitted</summary>
       <p>Weights use positive marked positions, excluding cash. Sector weights use assigned groups. Effective holdings = 1 / sum of squared weights. Declining exposure uses the total marked value as denominator. Daily loss uses the prior value of the {risk.paired} paired positions only. Flagged positions carry a valuation or transaction warning.</p>
