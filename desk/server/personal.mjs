@@ -1,3 +1,4 @@
+import {readWeights} from '../../shared/rank/formula.js';
 import {attribution} from '../../shared/rank/attribution.js';
 import {benchmarks,history} from './reviewhistory.mjs';
 import {retention,savedReview} from './retention.mjs';
@@ -87,7 +88,7 @@ export function personalBrief({store,clock,portfolio}) {
     const latest = notes.find(n => n.key === h.key);
     if (latest?.due && latest.due <= today) h.flags.push('Journal review due');
   }
-  return { benchmarks:benchmarks(store),...savedReview(store),muscat:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Muscat'}).format(clock.now()),facts:reviewFacts(store,today),today,day:daily.day,last:daily.last,book,notes, ...coverage(store,today,book), performance:follow(store, clock) };
+  return { rankWeights:readWeights(store.doc('rank','weights')),benchmarks:benchmarks(store),...savedReview(store),muscat:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Muscat'}).format(clock.now()),facts:reviewFacts(store,today),today,day:daily.day,last:daily.last,book,notes, ...coverage(store,today,book), performance:follow(store, clock) };
 }
 
 export function personalRoutes(app) {
