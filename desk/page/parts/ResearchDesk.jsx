@@ -1,3 +1,4 @@
+import {DecisionReview,CashScale} from './DecisionReview.jsx';
 import React,{useState} from 'react';
 import {reports,researchRequest,review,linked,priorities,linkStats} from '../../../shared/rank/assistantDesk.js';
 import {cashRows,reconcile,models} from '../../../shared/rank/cashEffects.js';
@@ -42,7 +43,7 @@ function LinkReview({items,rows,download}){
     </>}
   </>;
 }
-function Cash({list,download}){
+function Cash({list,download,rows}){
   const [entries,set]=useState(list),[idx,select]=useState(0);
   const x=entries[idx];
   let results=[],error;
@@ -58,6 +59,7 @@ function Cash({list,download}){
     {error&&<p role="alert">{error}</p>}
     <button onClick={()=>download(entries,'cash-assumptions.json')}>Export cash assumptions</button>
     <Table name="cash effects" columns={['Issuer','Model','Case','Cash Δ ₹ cr','Source report','URL']} rows={results.map(y=>[y.symbol,y.kind,y.scenario,fmt(y.change),y.title,y.url])}/>
+    <CashScale cases={results} rows={rows}/>
   </>;
 }
 export function ResearchDesk({rows,data,download,busy,save}){
@@ -66,6 +68,7 @@ export function ResearchDesk({rows,data,download,busy,save}){
   const [cashKey,reset]=useState(0);
   const comparison=data.rows.filter(r=>rows.some(x=>x.symbol===r.symbol));
   return <>
+    <DecisionReview {...{rows,data,download}}/>
     <details><summary>Assistant research and priority review</summary>
       <LocalFile label="External reports" accept=".json" parse={async f=>{const x=reports(await read(f));load(x);bump(n=>n+1);return true;}}>{()=>null}</LocalFile>
       <button onClick={()=>{load(null);bump(n=>n+1);}}>Return to desk reports</button>
@@ -75,7 +78,7 @@ export function ResearchDesk({rows,data,download,busy,save}){
     <details><summary>Cash effects by event type</summary>
       <p>Import a JSON array of events with symbol, day, title, url, kind and cases. Each case is an ordered array of inputs. Supply three cases per event.</p>
       {Object.entries(models).map(([name,fields])=><p key={name}>{name} · {fields.join(' / ')}</p>)}
-      <LocalFile label="Cash scenarios" accept=".json" parse={async f=>{const x=await read(f);cashRows(x);reset(n=>n+1);return x;}}>{x=><Cash key={cashKey} list={x} download={download}/>}</LocalFile>
+      <LocalFile label="Cash scenarios" accept=".json" parse={async f=>{const x=await read(f);cashRows(x);reset(n=>n+1);return x;}}>{x=><Cash rows={rows} key={cashKey} list={x} download={download}/>}</LocalFile>
     </details>
     <details><summary>Quarterly reconciliation and provider comparison</summary>
       <p>Paid-up capital divided by face value estimates closing shares. Differences from weighted average shares and rounding can affect EPS. Adjustments remain separate.</p>
