@@ -1,3 +1,4 @@
+import {Dossier} from "./Dossier.jsx";
 import {Monitor} from './Monitor.jsx';
 import {Analysis} from './Analysis.jsx';
 import {Reliability} from './Reliability.jsx';
@@ -11,6 +12,10 @@ import { Table,LocalFile } from './ReviewTable.jsx';
 import { reload,send } from '../client.js';
 
 export function Daily({d,open}){
+  const [rules,saveRules]=useState(()=>{try{
+    const list=JSON.parse(localStorage.getItem('market-companion-monitor-v1'))?.rules;
+    return Array.isArray(list)?list.filter(x=>x&&typeof x.metric==='string'):[];
+  }catch{return [];}});
   const [message,say]=useState('');
   const risk=exposure(d.book,d.limits),warnings=risk.rows.filter(r=>r[3]==='Review');
   const [start,choose]=useState('');
@@ -34,7 +39,8 @@ export function Daily({d,open}){
   }
   return <section>
     <h3>Daily review · {d.today}</h3>
-    <Monitor d={d}/>
+    <Dossier d={d} rules={rules}/>
+    <Monitor d={d} onSaved={saveRules}/>
     <Analysis d={d}/>
     <Lab d={d}/>
     <Field d={d}/>

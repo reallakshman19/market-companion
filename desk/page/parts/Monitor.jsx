@@ -19,7 +19,7 @@ function Audit({rows}){
   return <><p>Adverse {score(-1)} · Unclear {score(0)} · Favourable {score(1)}. Agreement with supplied labels only.</p>
     <Table name="event labels" columns={['Issuer','Label','Previous','Current','State','Mechanism','Headline','Source']} rows={rows}/></>;
 }
-export function Monitor({d}){
+export function Monitor({d,onSaved}){
   const [plan,set]=useState(()=>{
     try{const p=JSON.parse(localStorage.getItem(storage));monitor(d,p);return p;}catch{return empty;}
   });
@@ -52,7 +52,7 @@ export function Monitor({d}){
       const file=e.target.files[0];if(!file)return;
       try{const x=JSON.parse(await file.text());update(Array.isArray(x)?{...plan,financials:x}:x);}catch(err){say(err.message);}
     }}/></label>
-    <button onClick={()=>{try{localStorage.setItem(storage,JSON.stringify(plan));say('Plan saved on this browser.');}catch{say('Storage unavailable. Export your plan.');}}}>Save monitor plan</button>
+    <button onClick={()=>{try{localStorage.setItem(storage,JSON.stringify(plan));onSaved?.(plan.rules);say('Plan saved on this browser.');}catch{say('Storage unavailable. Export your plan.');}}}>Save monitor plan</button>
     <button onClick={()=>download(plan)}>Export monitor plan</button>
     <p role="status">{message}</p>
     <p>Growth, margins, funding, weights and returns use percentages. Price is in ₹. Adverse counts observed headlines. Other ratios use multiples. Rules trigger a review, never an order.</p>

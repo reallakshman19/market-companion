@@ -1,3 +1,4 @@
+import {dossier} from "./dossier.mjs";
 import {receipts} from './receipts.mjs';
 import {readWeights} from '../../shared/rank/formula.js';
 import {attribution} from '../../shared/rank/attribution.js';
@@ -97,6 +98,7 @@ export function personalRoutes(app) {
   const position = key => portfolio.overview(null).holdings.find(h => h.key === key) ?? bad('Refresh and select a current holding.');
   return {
     ...retention(store),
+    'POST /personal/dossier':({body})=>dossier(app,body),
     'POST /personal/event-series':({body})=>{
       const {keys,start}=body;
       if(!Array.isArray(keys)||keys.some(k=>!/^NSE_EQ[|]IN[A-Z0-9]{10}$/.test(k))||!validDay(start))bad('Check event keys and date');

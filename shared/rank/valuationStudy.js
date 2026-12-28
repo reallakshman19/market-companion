@@ -6,7 +6,7 @@ const delta=(a,b)=>all([a,b])?a-b:null;
 const change=(a,b)=>pct(delta(a,b),b);
 const mean=a=>ratio(total(a),a.length);
 const round=x=>ok(x)?+x.toFixed(6):null;
-function annual(x,prior,bank){
+export function annual(x,prior,bank){
   const equity=total([x.capital,x.reserves]);
   const avg=k=>prior?mean([prior[k],x[k]]):null;
   const roe=pct(x.profit,mean([equity,prior?.equity]));
