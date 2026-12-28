@@ -97,6 +97,12 @@ export function personalRoutes(app) {
   const position = key => portfolio.overview(null).holdings.find(h => h.key === key) ?? bad('Refresh and select a current holding.');
   return {
     ...retention(store),
+    'POST /personal/event-series':({body})=>{
+      const {keys,start}=body;
+      if(!Array.isArray(keys)||keys.some(k=>!/^NSE_EQ[|]IN[A-Z0-9]{10}$/.test(k))||!validDay(start))bad('Check event keys and date');
+      const from=dayNumber(addDays(start,-14));
+      return Object.fromEntries([...new Set([...keys,'NSE_INDEX|Nifty 50','NSE_INDEX|Nifty 500'])].map(k=>[k,{symbol:store.get('SELECT symbol FROM instruments WHERE key=?',k)?.symbol,prices:store.all('SELECT day,c FROM candles_day WHERE key=? AND day BETWEEN ? AND ? ORDER BY day',k,from,dayNumber(clock.today()))}]));
+    },
     'POST /personal/series':({body})=>{
       const {keys,day}=body;
       if(!Array.isArray(keys)||keys.some(k=>!/^NSE_EQ[|]IN[A-Z0-9]{10}$/.test(k))||!validDay(day)||day>clock.today())bad('Check research identifiers and date');
