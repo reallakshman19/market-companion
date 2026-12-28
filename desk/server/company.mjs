@@ -32,7 +32,7 @@ export function createCompanies({ store, clock, upstox, nse, symbols, live, hasT
       if (!isEmpty(fresh)) break;
     }
     const was = row(isin, part), held = was?.value;
-    if (isEmpty(fresh)) { put(isin, part, held ?? { data: null }); return; }
+    if (isEmpty(fresh)) { put(isin, part, { ...held, data:held?.data??null, emptyCheck:true }); return; }
     // A year's figures of the group must not be mixed with the company's own.
     const next = { data: GROWING.has(part) && held?.data && held.kind === kind ? joinLines(held.data, fresh) : fresh, kind };
     // The source gives no result dates. The day a new quarter first shows up here is the next best thing.
@@ -50,7 +50,7 @@ export function createCompanies({ store, clock, upstox, nse, symbols, live, hasT
 
   function partsOf(isin) {
     const out = {};
-    for (const held of store.all('SELECT part,json,t FROM company WHERE isin=?', isin)) if (held.part !== 'figures') { const value = JSON.parse(held.json); out[held.part] = value.data ?? undefined; out[held.part + 'At'] = held.t; out[held.part + 'Kind'] = value.kind ?? null; }
+    for (const held of store.all('SELECT part,json,t FROM company WHERE isin=?', isin)) if (held.part !== 'figures') { const value = JSON.parse(held.json); out[held.part] = value.data ?? undefined; out[held.part + 'At'] = held.t; out[held.part + 'Kind'] = value.kind ?? null; if(value.emptyCheck)out[held.part+'Empty']=true; }
     return out;
   }
   const pricesOf = key => store.all('SELECT day,c FROM candles_day WHERE key=? AND day>=? ORDER BY day', key, 20_200_101);
@@ -63,11 +63,11 @@ export function createCompanies({ store, clock, upstox, nse, symbols, live, hasT
 
   const flights = new Map();
   /** Brings what is out of date. Returns the first problem instead of failing, so held figures still show. */
-  function load(share, { parts = Object.keys(PARTS), background = false, actions = true } = {}) {
-    const id = share.isin + background;
+  function load(share, { parts = Object.keys(PARTS), background = false, actions = true, force = false } = {}) {
+    const id = share.isin + background + (force?'refresh':'');
     if (!flights.has(id)) flights.set(id, (async () => {
       let problem = null, changed = false;
-      const work = hasToken() ? parts.filter(part => isStale(share.isin, part)).map(part => fetchPart(share.isin, part, background)) : [];
+      const work = hasToken() ? parts.filter(part => force || isStale(share.isin, part)).map(part => fetchPart(share.isin, part, background)) : [];
       if (actions && share.key.startsWith('NSE_EQ|') && isStale(share.isin, 'actions')) work.push(fetchActions(share));
       for (const result of await Promise.allSettled(work)) if (result.status === 'rejected') problem ??= result.reason; else changed = true;
       if (changed || !figures.has(share.isin)) count(share);

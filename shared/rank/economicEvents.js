@@ -19,8 +19,12 @@ export function signal(symbol,title,names=[]){
   const buyer=/order|contract|award/i.test(title)&&title.split(/\bfrom\b/i).slice(1).some(x=>clean(x).startsWith(clean(symbol)));
   const role=buyer?'buyer':uncertain?'unclear':channel==='Contract'&&base>0?'supplier':'subject';
   if(buyer||uncertain)return {role,direction:0,reason:buyer?'Purchaser, verify expenditure':'Multiple or ambiguous parties',counter:'Identify the affected legal entity',channel:'Attribution'};
+  if(/\b(?:no material (?:operational )?impact|no major impact|no financial loss|attempted|former (?:cfo|ceo)|received relief)\b/i.test(title))
+    return {role,direction:0,reason:'Exposure limited or uncertain',counter:'Verify affected entity and residual liability',channel:'Response'};
   if(/\b(?:denies|quashes|stays|dismisses|withdrawn|overturns|cleared|relief|restored|restores|averts|no material impact|no loss|no breach|allegations against former)\b/i.test(title))
     return {role,direction:0,reason:'Check mitigation or denial',counter:'Residual exposure may remain',channel:'Response'};
+  if(/(?:flight.*(?:cancel|disrupt)|cancels? .*flights|services? down|airline disruption|disrupts? .*flights|loan default|supply cut|insolvency claim|insolvency plea|rejects? .*supply|arbitration setback|security event|security incident|disruption.*airfare|sales slide)/i.test(title))
+    return {role,direction:-1,reason:'Potential interruption or non-recovery',counter:'Check duration, reimbursement and recourse',channel:'Operations'};
   if(match&&channel!=='Contract')return {role,channel,direction:-1,reason:mechanism,counter};
   return {role,direction:base,reason,channel:base>0&&channel==='Contract'?channel:'Other',counter:base>0?counter||'Check execution':'Seek a primary disclosure'};
 }

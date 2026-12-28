@@ -39,7 +39,7 @@ export function combine(r,p){
   const recent=(m,n)=>[...m].sort(([a],[b])=>a-b).slice(-n).map(([,x])=>x);
   return {...r,annual:recent(annual,5),quarters:recent(quarters,4)};
 }
-export async function dossier({store,portfolio,companies,symbols,clock},body={}){
+export async function dossier({store,portfolio,companies,symbols,clock,tokens},body={}){
   const today=clock.today(),held=portfolio.overview(null).holdings.filter(h=>h.asset==='share');
   const doc='dailyStatements',saved=store.doc(doc,'local')?.items??[];
   const map=new Map(saved.map(r=>[r.key,r]));
@@ -56,19 +56,39 @@ export async function dossier({store,portfolio,companies,symbols,clock},body={})
   }
   if(body.clear===true){map.clear();store.putDoc(doc,'local',{items:[]});}
   const prices=k=>store.all('SELECT day,c FROM candles_day WHERE key=? AND day<=? ORDER BY day DESC LIMIT 1500',k,dayNumber(today)).reverse();
-  const rows=[];
+  const rows=[],checks=[];
+  const parts=['income','balance','cash','quarters'];
+  const connected=()=>Boolean(tokens?.read());
+  let authFailed=false;
   for(const h of held){
     const s=symbols?.get(h.key);
     let problem;
-    if(body.refresh&&companies&&s?.isin){
-      try{problem=await companies.load(s,{parts:['income','balance','cash','quarters'],background:true,actions:false});}
+    const read=()=>s?.isin&&companies?companies.partsOf(s.isin):{};
+    const before=read(),available=connected()&&!authFailed;
+    if(body.refresh&&available&&companies&&s?.isin){
+      try{problem=await companies.load(s,{parts,background:true,actions:false,force:body.force===true});}
       catch{problem=true;}
     }
-    const p=s?.isin&&companies?companies.partsOf(s.isin):{};
+    if(problem?.code==='token')authFailed=true;
+    const p=read();
+    if(body.refresh)for(const name of parts){
+      const at=p[name+'At'],changed=at!==before[name+'At'];
+      const updated=JSON.stringify(p[name])!==JSON.stringify(before[name]);
+      const status=!s?.isin?'No mapping':!available?'Disconnected':problem&&!changed?'Refresh failed':!p[name]?'Missing':p[name+'Empty']?'No new data · retained cache':
+        !changed?'Cached':updated?'Changed':'Checked, same values';
+      checks.push({symbol:h.symbol,name,status,at:at??null,basis:p[name+'Kind']});
+    }
     const r=map.get(h.key);
     rows.push({...combine(r,p),key:h.key,symbol:h.symbol,prices:prices(h.key),
       status:problem?'Refresh incomplete':p.incomeAt?'Cache checked '+new Date(p.incomeAt).toISOString().slice(0,10):'No provider history'});
   }
   const log=researchLog(store,today,held,body);
-  return {rows,index:prices(benchmarks[0]),today,log:log.finish?log.finish(rows):log};
+  const receipt='statementRefresh';
+  if(body.clear)store.dropDoc(receipt,'recent');
+  if(body.refresh){
+    const history=store.doc(receipt,'recent')?.history??[];
+    store.putDoc(receipt,'recent',{history:[...history,{time:clock.now(),forced:body.force===true,checks}].slice(-2)});
+  }
+  const refresh=(store.doc(receipt,'recent')?.history??[]).map(x=>({...x,checks:x.checks.filter(c=>held.some(h=>h.symbol===c.symbol))}));
+  return {rows,index:prices(benchmarks[0]),today,connected:connected()&&!authFailed,refresh,log:log.finish?log.finish(rows):log};
 }

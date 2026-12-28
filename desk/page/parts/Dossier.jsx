@@ -1,3 +1,5 @@
+import {IncidentStudy} from './IncidentStudy.jsx';
+import {incidents} from '../../../shared/rank/incidents.js';
 import React,{useState,useEffect,useMemo} from 'react';
 import {daily,packet,interpretations} from '../../../shared/rank/dailyResearch.js';
 import {send} from '../client.js';
@@ -19,6 +21,7 @@ export function Dossier({d,rules}){
   const [n,sessions]=useState(63),[focus,choose]=useState(''),[reviews,accept]=useState([]);
   const [prior,remember]=useState(loadBaseline);
   const [days,span]=useState(2),[similarity,threshold]=useState(55);
+  const [windowDays,setWindow]=useState(7);
   const keys=d.book.map(x=>x.key).join(',');
   useEffect(()=>{
     let active=true;
@@ -48,10 +51,11 @@ export function Dossier({d,rules}){
       <option value="">All shares</option>{rows.map(x=><option key={x.symbol}>{x.symbol}</option>)}</select></label>
     <label>Risk sessions <select value={n} onChange={e=>sessions(Number(e.target.value))}>{[21,63,126,252].map(x=><option key={x}>{x}</option>)}</select></label>
     <button disabled={busy} onClick={()=>save({refresh:true})}>Refresh statements</button>
-    <button disabled={!selected.length} onClick={()=>download(enrich({...packet(selected,valid),grouping:{days,similarity}},selected,data.log,valid,prior,d.day))}>Export private research</button>
+    <button disabled={!selected.length} onClick={()=>download(enrich({...packet(selected,valid),grouping:{days,similarity,windowDays},incidents:incidents(groups,windowDays)},selected,data.log,valid,prior,d.day))}>Export private research</button>
     <p>Private export includes position values and public headlines. Share only with a trusted assistant. Weights use positive priced holdings. News counts are possible events.</p>
     <Table name="daily research" columns={['Issuer','Weight %','Close date','P/E','Normal P/E','P/B','Rank %','Years used','Drawdown %','Adverse','Thesis','Declines','Review']}
       rows={selected.map(({symbol,metrics:m,thesis,change,warnings})=>[symbol,m.weight,m.day,m.pe,m.normalizedPE,m.pb,m.percentile,m.observations,m.drawdown,m.adverse,thesis.length?thesis.filter(x=>x.now==='Review').length:'No rules',change.join(', '),warnings.join(' · ')].map(fmt))}/>
+    {data&&<IncidentStudy rows={selected} grouping={{days,similarity}} {...{data,download,busy,save,windowDays,setWindow}}/>}
      {data&&<ResearchChanges all={rows} rows={selected} log={data.log} day={d.day} {...{save,busy,prior,remember,say,focus}}/>}
     <details><summary>Thesis changes · saved monitor rules</summary>
       <p>Annual rules compare the latest periods. Price compares adjacent closes. Weight and news use current evidence only. Adverse counts here use grouped reports.</p>
