@@ -8,8 +8,11 @@ const round=x=>num(x)?+x.toFixed(6):null;
 export function business(symbol,title){
   const t=title.toLowerCase();
   if(attribution(symbol,title).startsWith('Review'))return [0,'Related party or ambiguous issuer'];
+  if(/yet to restore|not restored|remains offline/.test(t))return [-1,"Service still disrupted"];
+  if(/cybersecurity (?:budget|opportunity)|no material operational impact|no customer data breach/.test(t))return [0,"Check whether exposure has materialised"];
   if(/no (?:financial )?loss|attempted|denies|no impact|false alarm|without disruption/.test(t))return [0,'Verify actual impact'];
   if(/restores? |back online|stays proceedings|quashes|relief in/.test(t))return [1,'Recovery or relief. Check residual costs'];
+  if(/fire incident|plant fire|factory fire|production disruption|(?:fssai|product|drug|safety) (?:orders? )?recall|approval delay|injunction (?:over|against)|rejects .*plea|penalty (?:over|proceedings)|cyberattacks?|fraud:|unauthori[sz]ed (?:payments|transfers)|service disruption/.test(t))return [-1,'Potential interruption or legal loss. Check scope and response'];
   if(/tax demand|gst (?:demand|penalty)|penalty (?:order|threat|risk)|vat dispute|tax arrears|prohibition order|orders? (?:a )?probe|rejects .*injunction|ed searches|cbi (?:books|probes)|fraud.*chargesheet|cyber (?:attack|incident|breach)|unauthorised transactions|flight cancellations|cancels .*flights|supplier.*fire|fire .*supplier|shutdown risk|suspends .*banking|yet to restore|post-application action letter|outage/.test(t))return [-1,'Legal, safety or service exposure. Verify severity'];
   if(/\bfrom\b/.test(t)&&t.split(/\bfrom\b/).at(-1).replace(/[^a-z]/g,'').includes(symbol.toLowerCase()))return [0,'Possible purchaser'];
   if(/(?:wins|bags|secures|receives) .*?(?:work orders?|order worth|orders worth|contract|fda approval)|order win/.test(t)&&!/bidder|proposed|l1\b/.test(t))return [1,'Commercial progress. Check who receives payment'];
@@ -94,7 +97,7 @@ export function monitor(d,plan){
   const daily=d.book.map(h=>{
     const own=checks.filter(x=>x[8]===h.key),stories=news.filter(x=>x[0]===h.symbol),bad=stories.filter(x=>x[2]<0);
     const worst=scenarios.parts.filter(x=>x[1]===h.symbol&&num(x[4])).sort((a,b)=>a[4]-b[4])[0];
-    return [h.symbol,h.value,base>0&&num(h.value)?round(h.value*100/base):null,h.impact,bad.length,stories.length,
+    return [h.symbol,round(h.value),base>0&&num(h.value)?round(h.value*100/base):null,round(h.impact),bad.length,stories.length,
       own.length?own.filter(x=>x[5]==='Review').map(x=>x[1]).join(', ')||'None triggered':'No rules',
       own.filter(x=>x[5]==='Missing').length,worst?.[0],worst?.[4],h.flags.join(', '),bad[0]?.[4]??stories[0]?.[4]];
   });

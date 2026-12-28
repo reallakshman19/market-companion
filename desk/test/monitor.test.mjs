@@ -14,6 +14,8 @@ test('Headlines preserve uncertainty and reject malformed labels',()=>{
   assert.equal(business('TCS','TCS faces tax demand')[0],-1);
   assert.equal(business('TCS','Court quashes tax demand')[0],1);
   assert.equal(business('TCS','Outage has no impact')[0],0);
+  assert.equal(business('TCS','TCS eyes cybersecurity opportunity')[0],0);
+  assert.equal(business('TCS','Yet to restore services after outage')[0],-1);
 });
 test('Event timing, no future prices and aligned closes',()=>{
   const e={...item,title:'Results',date:'2026-12-23',source};

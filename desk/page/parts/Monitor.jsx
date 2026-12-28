@@ -3,6 +3,7 @@ import {send} from '../client.js';
 import {LocalFile,Table} from './ReviewTable.jsx';
 import {monitor,labels,study,metrics} from '../../../shared/rank/monitor.js';
 
+const display=rows=>rows.map(row=>row.map(v=>typeof v==='number'?+v.toFixed(2):v));
 const empty={financials:[],rules:[],shocks:[]};
 const storage='market-companion-monitor-v1';
 function download(plan){
@@ -44,7 +45,7 @@ export function Monitor({d}){
     <p><b>Holdings to review</b> · {heldAlerts.join(', ')||'No triggers'} · <b>Without rules</b> · {gaps.join(', ')||'None'}</p>
     <label>Focus issuer <select value={focus} onChange={e=>filter(e.target.value)}><option value="">All issuers</option>{[...firms].map(([k,v])=><option key={k}>{v}</option>)}</select></label>
     <p>Focus filters the daily, thesis and news tables. Stress totals always include the full priced portfolio.</p>
-    <Table name="daily monitor"  columns={['Issuer','Value ₹','Weight %','Daily ₹','Adverse','Stories','Thesis review','Unknown rules','Lowest scenario','Change ₹','Warnings','Headline']} rows={visible(result.daily)}/>
+    <Table name="daily monitor"  columns={['Issuer','Value ₹','Weight %','Daily ₹','Adverse','Stories','Thesis review','Unknown rules','Lowest scenario','Change ₹','Warnings','Headline']} rows={display(visible(result.daily))}/>
     <h3>Thesis and scenario settings</h3>
     <p>Import the financial history array to refresh annual metrics or a complete plan with financials, rules and shocks to replace the preview. Saving replaces this browser’s previous settings. Export before replacing.</p>
     <label>Research plan <input type="file" accept=".json" onChange={async e=>{
