@@ -1,3 +1,4 @@
+import {ResearchDesk} from './ResearchDesk.jsx';
 import {IncidentStudy} from './IncidentStudy.jsx';
 import {incidents} from '../../../shared/rank/incidents.js';
 import React,{useState,useEffect,useMemo} from 'react';
@@ -55,6 +56,7 @@ export function Dossier({d,rules}){
     <p>Private export includes position values and public headlines. Share only with a trusted assistant. Weights use positive priced holdings. News counts are possible events.</p>
     <Table name="daily research" columns={['Issuer','Weight %','Close date','P/E','Normal P/E','P/B','Rank %','Years used','Drawdown %','Adverse','Thesis','Declines','Review']}
       rows={selected.map(({symbol,metrics:m,thesis,change,warnings})=>[symbol,m.weight,m.day,m.pe,m.normalizedPE,m.pb,m.percentile,m.observations,m.drawdown,m.adverse,thesis.length?thesis.filter(x=>x.now==='Review').length:'No rules',change.join(', '),warnings.join(' · ')].map(fmt))}/>
+    {data&&<ResearchDesk rows={selected} {...{data,download,busy,save}}/>}
     {data&&<IncidentStudy rows={selected} grouping={{days,similarity}} {...{data,download,busy,save,windowDays,setWindow}}/>}
      {data&&<ResearchChanges all={rows} rows={selected} log={data.log} day={d.day} {...{save,busy,prior,remember,say,focus}}/>}
     <details><summary>Thesis changes · saved monitor rules</summary>

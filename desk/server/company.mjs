@@ -117,7 +117,7 @@ export function createCompanies({ store, clock, upstox, nse, symbols, live, hasT
   }
 
   return {
-    figures: isin => figures.get(isin) ?? null, load, count, actionsOf, freshActions, partsOf, fillInBackground, fillActions, pricesOf,
+    figures: isin => figures.get(isin) ?? null, load, count, stalePart:isStale, actionsOf, freshActions, partsOf, fillInBackground, fillActions, pricesOf,
     backlog: () => ({ ...backlog, running, held: figures.size }),
     /** Everything that happens to these shares between two days, oldest first. */
     events(shares, from, to) {

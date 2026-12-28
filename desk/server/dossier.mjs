@@ -1,3 +1,4 @@
+import {statementDiff} from "./statementDiff.mjs";
 import {researchLog} from './researchLog.mjs';
 import {dayNumber} from './clock.mjs';
 import {periodOf,periodText,periodsOf} from './calc/company.mjs';
@@ -79,7 +80,8 @@ export async function dossier({store,portfolio,companies,symbols,clock,tokens},b
       checks.push({symbol:h.symbol,name,status,at:at??null,basis:p[name+'Kind']});
     }
     const r=map.get(h.key);
-    rows.push({...combine(r,p),key:h.key,symbol:h.symbol,prices:prices(h.key),
+    const stale=s?.isin?parts.filter(k=>companies?.stalePart?.(s.isin,k)):[];
+    rows.push({...combine(r,p),comparison:statementDiff(r,p,stale),key:h.key,symbol:h.symbol,prices:prices(h.key),
       status:problem?'Refresh incomplete':p.incomeAt?'Cache checked '+new Date(p.incomeAt).toISOString().slice(0,10):'No provider history'});
   }
   const log=researchLog(store,today,held,body);
