@@ -21,8 +21,8 @@ export function attribution(symbol,title){
   if(symbol==='RELIANCE'&&/\breliance (?:on|jio)|self-reliance|reduce .*reliance|reliance, .*corporate battles/i.test(title))return 'Review related name or acronym';
   if(symbol==='TITAN'&&/titan tubulars/i.test(title))return 'Review related name or acronym';
   if(symbol==='ICICIBANK'&&/icici (?:life|sec\b|report)/i.test(title))return 'Review related name or acronym';
-  if(symbol==='HDFCBANK'&&/hdfc (?:capital|defence)|hdfc, .*funds/i.test(title))return 'Review related name or acronym';
-  if(symbol==='KOTAKBANK'&&/kotak (?:neo|report|healthcare|explains|to lead)|uday kotak|:\s*kotak\s*$/i.test(title))return 'Review related name or acronym';
+  if(symbol==='HDFCBANK'&&/hdfc (?:sec\b|capital|defence)|hdfc, .*funds/i.test(title))return 'Review related name or acronym';
+  if(symbol==='KOTAKBANK'&&/kotak (?:sec\b|flags|revises|mahindra (?:mutual|amc)|neo|report|healthcare|explains|to lead)|uday kotak|:\s*kotak\s*$/i.test(title))return 'Review related name or acronym';
   if(aliases[symbol]?.test?.(title))return 'Review related name or acronym';
   return 'Source tag';
 }
