@@ -13,11 +13,11 @@ import { program } from './program.mjs';
 const INFY = 'NSE_EQ|INE009A01021', SBIN = 'NSE_EQ|INE062A01020', growth = (from, to) => ((to / from) ** (1 / 3) - 1) * 100;
 /** Seven real lenders with what their results said at the time, and what the check says. Yes Bank and IndusInd show what it can't see. [name, figures, state, words]. */
 const TRIAL = [
-  ['Yes Bank, April 2018', { kind: 'bank', sales3y: growth(11572, 20267), profit3y: growth(2005, 4225), roe: 17.7, roa: 1.6, nnpa: 0.64, capital: 18.4, capitalLeast: 10.875, foundBad: 314.96, loanGrowth: 53.9 }, 'clear', /found nothing, .*That is no reason to buy$/],
-  ['Lakshmi Vilas Bank, April 2017', { kind: 'bank', sales3y: growth(2187.54, 3349.42), profit3y: growth(59.65, 256.07), roe: 14.39, roa: 0.83, nnpa: 1.76, capital: 10.38, capitalLeast: 10.25 }, 'fails', /total capital of 10\.38%, and it needs 10\.25% with 1 point to spare$/],
+  ['Yes Bank, April 2018', { kind: 'bank', sales3y: growth(11572, 20267), profit3y: growth(2005, 4225), roe: 17.7, roa: 1.6, nnpa: 0.64, capital: 18.4, historicalFloor: 10.875, foundBad: 314.96, loanGrowth: 53.9 }, 'clear', /found nothing, .*That is no reason to buy$/],
+  ['Lakshmi Vilas Bank, April 2017', { kind: 'bank', sales3y: growth(2187.54, 3349.42), profit3y: growth(59.65, 256.07), roe: 14.39, roa: 0.83, nnpa: 1.76, capital: 10.38, historicalFloor: 10.25 }, 'fails', /total capital of 10\.38%, and it needs 10\.25% with 1 point to spare$/],
   ['IndusInd Bank, April 2024', { kind: 'bank', sales3y: growth(29000, 45748), profit3y: growth(2836, 8950), roe: 15, roa: 1.84, nnpa: 0.57, capital: 17.23 }, 'clear', /found nothing/],
-  ['ICICI Bank, May 2018', { kind: 'bank', sales3y: growth(49091, 54966), profit3y: growth(11175, 6777), roe: 7, roa: 0.87, nnpa: 4.77, capital: 18.42, capitalLeast: 10.98 }, 'fails', /^no buy: .* net bad loans of 4\.77%, and 3% is the most$/],
-  ['HDFC Bank, April 2018', { kind: 'bank', sales3y: growth(48470, 80241), profit3y: growth(10216, 17487), roe: 18, roa: 1.93, nnpa: 0.4, capital: 14.8, capitalLeast: 11.025 }, 'clear', /found nothing/],
+  ['ICICI Bank, May 2018', { kind: 'bank', sales3y: growth(49091, 54966), profit3y: growth(11175, 6777), roe: 7, roa: 0.87, nnpa: 4.77, capital: 18.42, historicalFloor: 10.98 }, 'fails', /^no buy: .* net bad loans of 4\.77%, and 3% is the most$/],
+  ['HDFC Bank, April 2018', { kind: 'bank', sales3y: growth(48470, 80241), profit3y: growth(10216, 17487), roe: 18, roa: 1.93, nnpa: 0.4, capital: 14.8, historicalFloor: 11.025 }, 'clear', /found nothing/],
   ['DHFL, April 2018', { kind: 'lender', sales3y: growth(5981.6, 10464.5), profit3y: growth(621.3, 1172.1), roe: 14.1, roa: 1.2, nnpa: 0.5, capital: 15.3 }, 'none', /only tried on banks/],
   ['Bajaj Finance, May 2018', { kind: 'lender', sales3y: growth(5392, 13329), profit3y: growth(898, 2647), roe: 20, roa: 3.64, nnpa: 9, capital: 5 }, 'none', /only tried on banks/],
 ];
@@ -48,7 +48,7 @@ test('the check only keeps a bank from being a buy: no sale, no lost place, and 
     const [row] = list(change); assert.deepEqual(at(change), [0, 0], JSON.stringify(change)); assert.deepEqual([row.place, row.total, row.safety.state, row.bad[0]], [1, total, state, row.safety.words]); assert.match(row.safety.words, words); assert.match(row.safety.words, /^no buy/); assert.doesNotMatch(row.safety.words, /pass|found nothing/);
   }
   assert.doesNotMatch(list({})[0].good.join() + list({})[0].bad.join(), /safety/, 'nothing found is no reason for it'); for (const change of [{}, { nnpa: 9 }, { nnpa: null }]) assert.deepEqual(at({ ...weak, ...change }), [0, 1], 'a sale comes from the points alone, as before');
-  assert.equal(safetyOf({ kind: 'company', nnpa: 9 }), null); assert.deepEqual([['SBIN'], ['HDFCBANK'], ['ICICIBANK'], ['PNB'], ['UJJIVANSFB', 'UJJIVAN SMALL FINANC BANK'], ['NEWSFB', 'NEW SMALL FINANCE BANK LTD'], ['AUBANK', 'x', 11.5]].map(([symbol, name, capitalLeast]) => leastCapital({ symbol, name, capitalLeast })), [12.3, 11.9, 11.7, 11.5, 15, 15, 11.5]);
+  assert.equal(safetyOf({ kind: 'company', nnpa: 9 }), null); assert.deepEqual([['SBIN'], ['HDFCBANK'], ['ICICIBANK'], ['PNB'], ['UJJIVANSFB', 'UJJIVAN SMALL FINANC BANK'], ['NEWSFB', 'NEW SMALL FINANCE BANK LTD'], ['AUBANK', 'x', 11.5]].map(([symbol, name, capitalLeast]) => leastCapital({ symbol, name, capitalLeast })), [12.3, 11.9, 11.7, 11.5, 15, 15, 15]);
 });
 test('what to look up for a bank begins with what the check needs', () => {
   const start = { close: 100, sma200: 95, month6: 0.1, high52: 120, atr: 2, roe: 14, money: true, kind: 'bank' }, wanted = change => { const x = { ...start, ...change }, own = rate(x); return toLookUp({ missing: own.missing, money: true, safety: own.safety, values: x }); };

@@ -44,7 +44,12 @@ const normalized = value => String(value ?? '').trim().toLowerCase().replace(/^(
  * { figures: { field: { value, id, link, day, single } }, web: [{ name, points, id, link, day }], notes: [{ id, why, waits }] }
  */
 export function readFacts(rows, { today, held = {}, trusted = new Set() } = {}) {
-  const now = daysOf(today), figures = {}, web = [], notes = [], note = (row, why, waits = false) => { notes.push({ id: row.id, field: row.field, value: row.value, link: row.link, why, waits }); }, good = [];
+  const safetyFields = new Set(['nnpa', 'capital', 'capitalLeast']), rejected = [];
+  const now = daysOf(today), figures = {}, web = [], notes = [], note = (row, why, waits = false) => {
+    const name = factName(row.field), spec = FIGURES[name];
+    if (spec && safetyFields.has(spec[0]) && validDay(row.day) && row.day <= today && now - daysOf(row.day) <= spec[4]
+      && (!row.made || daysOf(row.made) <= now)) rejected.push({ name, field: spec[0], row });
+    notes.push({ id: row.id, field: row.field, value: row.value, link: row.link, why, waits }); }, good = [];
   for (const row of rows) {
     const name = factName(row.field), figure = FIGURES[name], day = validDay(row.day) ? row.day : null, page = pageOf(row.link);
     if (!name) { if (row.points !== '' && row.points !== null && row.points !== undefined) note(row, 'has points, but no name from the list of facts'); continue; }
@@ -62,11 +67,13 @@ export function readFacts(rows, { today, held = {}, trusted = new Set() } = {}) 
     good.push({ row, name, day, page, figure, value });
   }
   const close = (a, b) => Math.abs(a - b) <= Math.max(0.5, Math.abs(b) * 0.08), order = (a, b) => (a.day === b.day ? (a.row.revisedAt || 0) - (b.row.revisedAt || 0) || (a.row.id < b.row.id ? -1 : 1) : a.day < b.day ? -1 : 1);
+  const corrected = new Set();
   for (const [name, [field]] of Object.entries(FIGURES)) {
     const own = good.filter(item => item.figure && item.name === name).sort(order); let last = null;
     for (const item of own) {
-      const against = last?.value ?? held[field] ?? null, far = against !== null && !close(item.value, against) && (Math.sign(item.value) !== Math.sign(against) || item.value / against > 2 || item.value / against < 0.5), same = own.some(other => other !== item && other.page.hostname !== item.page.hostname && close(other.value, item.value));
+      const against = last?.value ?? held[field] ?? null, far = against !== null && !close(item.value, against) && (Math.sign(item.value) !== Math.sign(against) || item.value / against > 2 || item.value / against < 0.5), same = own.some(other => other !== item && other.page.hostname !== item.page.hostname && (safetyFields.has(field) ? other.day === item.day && other.value === item.value : close(other.value, item.value)));
       if (far && !same && !trusted.has(item.row.id)) { note(item.row, `is far from the last one, ${Number(against.toFixed(2))}. It waits until you have looked at it`, true); continue; }
+      if (item.row.revises) corrected.add(item.row.revises);
       last = { value: item.value, id: item.row.id, link: item.page.href, day: item.day, period: item.row.period, unit: item.figure[1], added: item.row.made, single: !same };
     }
     if (last) figures[field] = last;
@@ -77,5 +84,8 @@ export function readFacts(rows, { today, held = {}, trusted = new Set() } = {}) 
     const said = factNumber(item.row.points ?? ''); if (said !== null && item.row.points !== '' && said !== HAPPENINGS[item.name]) note(item.row, `counts ${HAPPENINGS[item.name]} points, not ${said}`);
     web.push({ name: item.name, points: HAPPENINGS[item.name], id: item.row.id, link: item.page.href, day: item.day, pages: new Set([item.page.hostname]) });
   }
-  return { figures, web: web.map(({ pages, ...item }) => ({ ...item, single: pages.size < 2 })), notes };
+  // Keep the prior observation for comparison, but never use it to clear a newer disputed report.
+  const pendingSafety = rejected.filter(({ field, row }) => !corrected.has(row.id) && (!figures[field] || row.day >= figures[field].day))
+    .map(({ name, field, row }) => ({ field: name, id: row.id, day: row.day, previous: figures[field]?.day }));
+  return { figures, ...(pendingSafety.length && { pendingSafety }), web: web.map(({ pages, ...item }) => ({ ...item, single: pages.size < 2 })), notes };
 }

@@ -63,9 +63,10 @@ export function createRanking({ store, clock, live, symbols, history, companies,
     const facts = new Map(), notes = [], today = clock.today(), rows = factRows(), okay = trusted(), said = weights();
     // A safety check before a bank can be a buy, and no view on insurers. Off until the owner says so, and then nothing counts differently.
     const sectors = store.doc('rank', 'sectors')?.on === true;
-    const revisions = new Map(store.docs('factOrigin').filter(v => v.revises).map(v => [v.id, v.captured]));
+    const revisions = new Map(store.docs('factOrigin').filter(v => v.revises).map(v => [v.id, v]));
     for (const row of rows) {
-      if (revisions.has(row.id)) row.revisedAt = revisions.get(row.id);
+      const revision = revisions.get(row.id);
+      if (revision) { row.revisedAt = revision.captured; row.revises = revision.revises; }
       if (!row.of) { notes.push({ id: row.id, name: row.name, field: row.field, value: row.value, link: row.link, why: 'names no company or fund that is known here', waits: false }); continue; } (facts.get(row.of) ?? facts.set(row.of, []).get(row.of)).push(row); }
     const tones = archive.tones(), marks = announcements.marks(), groups = new Map(archive.companies.map(row => [row.symbol, row.group])), holdings = portfolio.overview(null).holdings, held = new Set(holdings.map(item => item.key)), shares = new Map();
     for (const share of [...archive.companies.map(row => symbols.bySymbol(row.symbol)), ...holdings.filter(item => item.asset === 'share').map(item => symbols.get(item.key)), ...[...facts.keys()].map(of => symbols.byIsin(of))]) if (share?.isin?.startsWith('INE') && share.segment === 'NSE_EQ') shares.set(share.key, share);
@@ -77,7 +78,7 @@ export function createRanking({ store, clock, live, symbols, history, companies,
       if (own?.eps > 0 && close) x.pe = close / own.eps; if (own?.book > 0 && close) x.pb = close / own.book;
       const support = closeInfo(stats, expected, tones.bySymbol.get(share.symbol), news && Boolean(group), tones.byGroup.get(group), news && Boolean(group));
       const kind = sectors ? kindOf(share.symbol, group, own?.sector) : null;
-      return { ...x, support, id: share.key, symbol: share.symbol, name: share.name, isin: share.isin, group: group ?? own?.sector ?? null, money: group ? MONEY.has(group) : /bank|financ|nbfc|insurance/i.test(own?.sector ?? ''), ...(kind && { kind, money: isLender(kind) }), close, sma200: stats?.sma200, month6: stats?.month6, high52: stats?.high52, atr: stats?.atr, announced: marks ? marks.of(share.isin) : null, tone: news && group ? tones.bySymbol.get(share.symbol) ?? { count: 0, value: 0, rows: [] } : null, sectorTone: news && group ? tones.byGroup.get(group) ?? { count: 0, value: 0 } : null, web: read.web, facts: read.figures };
+      return { ...x, support, id: share.key, symbol: share.symbol, name: share.name, isin: share.isin, group: group ?? own?.sector ?? null, money: group ? MONEY.has(group) : /bank|financ|nbfc|insurance/i.test(own?.sector ?? ''), ...(kind && { kind, money: isLender(kind) }), ...(kind === 'bank' && read.pendingSafety && { pendingSafety: read.pendingSafety }), close, sma200: stats?.sma200, month6: stats?.month6, high52: stats?.high52, atr: stats?.atr, announced: marks ? marks.of(share.isin) : null, tone: news && group ? tones.bySymbol.get(share.symbol) ?? { count: 0, value: 0, rows: [] } : null, sectorTone: news && group ? tones.byGroup.get(group) ?? { count: 0, value: 0 } : null, web: read.web, facts: read.figures };
     });
     const recentlyChecked = new Set(rows.filter(r => FIGURES[factName(r.field)] && validDay(String(r.made).slice(0, 10)) &&
       Date.parse(today) - Date.parse(r.made.slice(0, 10)) < 30 * 86400000 && r.made.slice(0, 10) <= today).map(r => r.of));
@@ -155,7 +156,7 @@ export function createRanking({ store, clock, live, symbols, history, companies,
     },
     /** The tab Ranking: the best, everything held, and why something held has no place. Null until it was counted. */
     sheetRows() {
-      if (!current) return null; const line = row => ({ name: row.name, isin: row.isin ?? '', state: row.ranked ? 'ranked' : 'not ranked, too little data', place: row.place ?? '', total: row.total, data: row.data, held: row.held ? 'yes' : 'no', for: row.good.join('; '), against: row.bad.join('; '), why: [lookUpWords(row.wanted), 'Run ' + current.run].filter(Boolean).join(' · '), note: row.note, day: row.support ? row.support.closeDay ?? '' : row.navDay ?? '' });
+      if (!current) return null; const line = row => ({ name: row.name, isin: row.isin ?? '', state: row.ranked ? 'ranked' : 'not ranked, too little data', place: row.place ?? '', total: row.total, data: row.data, held: row.held ? 'yes' : 'no', for: row.good.join('; '), against: row.bad.join('; '), why: [row.safety && 'Bank check: ' + row.safety.state, lookUpWords(row.wanted), 'Run ' + current.run].filter(Boolean).join(' · '), note: row.note, day: row.support ? row.support.closeDay ?? '' : row.navDay ?? '' });
       // The best of those that lack data come along, so that an assistant knows where looking up is worth most.
       const worth = new Set(current.rows.filter(row => !row.ranked && !row.held && !row.recent && row.wanted.first.length).slice(0, WORTH).map(row => row.id)), kept = current.rows.filter(row => row.held || worth.has(row.id) || (row.place && row.place <= IN_SHEET)).map(row => (worth.has(row.id) ? { ...row, note: 'worth a look-up' } : row));
       return [...kept.sort((a, b) => Number(b.ranked) - Number(a.ranked) || Number(b.held) - Number(a.held)).map(row => ({ ...line(row), ...(row.noView && { state: 'not ranked, ' + NO_VIEW[row.kind] }), kind: 'share', stored: row.stored, web: row.web, ...row.parts })), ...current.funds.map(row => ({ ...line(row), kind: 'fund' }))];
