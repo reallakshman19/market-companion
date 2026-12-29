@@ -5,6 +5,8 @@
  * Each measure is worth nothing at `bad`, everything at `good`, and a share of it in between. A measure that is missing
  * counts as the middle, and lowers `data`. Below `ranked` percent of the data a company gets no place.
  */
+import { NO_VIEW, safetyOf } from './lenders.js';
+
 export const START_WEIGHTS = Object.freeze({ business: 25, price: 15, trend: 10, events: 10, news: 10, web: 30, ranked: 75, sell: 55 });
 export const PART_NAMES = Object.freeze({ business: 'Business', price: 'Price', trend: 'Trend and risk', events: 'Events', news: 'News', web: 'Facts from the web' });
 export const STORED = Object.freeze(['business', 'price', 'trend', 'events', 'news']);
@@ -50,7 +52,11 @@ export function rate(x, said) {
   for (const part of STORED) { const own = measures.filter(row => row.part === part), all = sum(own, row => row.weight); parts[part] = Math.round(weights[part] * sum(own, row => row.weight * (row.share ?? 0.5)) / all); seen += weights[part] * sum(own.filter(row => row.share !== null), row => row.weight) / all; }
   const most = sum(STORED, part => weights[part]), stored = sum(STORED, part => parts[part]), web = Math.round(clamp(weights.web / 2 + sum(x.web ?? [], row => row.points), 0, weights.web)), data = most ? Math.round(seen / most * 100) : 0;
   const pull = row => row.weight / sum(measures.filter(other => other.part === row.part), other => other.weight) * weights[row.part] * (row.share - 0.5), told = measures.filter(row => row.share !== null).sort((a, b) => pull(b) - pull(a) || a.name.localeCompare(b.name));
-  return { parts, stored, web, total: stored + web, data, ranked: data >= weights.ranked, measures, missing: measures.filter(row => row.share === null).map(row => row.name), good: told.filter(row => pull(row) > 0).slice(0, 3).map(row => row.words), bad: told.filter(row => pull(row) < 0).slice(-3).reverse().map(row => row.words) };
+  const done = { parts, stored, web, total: stored + web, data, ranked: data >= weights.ranked, measures, missing: measures.filter(row => row.share === null).map(row => row.name), good: told.filter(row => pull(row) > 0).slice(0, 3).map(row => row.words), bad: told.filter(row => pull(row) < 0).slice(-3).reverse().map(row => row.words) };
+  if (!x.kind) return done;
+  if (NO_VIEW[x.kind]) return { ...done, kind: x.kind, ranked: false, noView: NO_VIEW[x.kind], bad: [NO_VIEW[x.kind], ...done.bad] };
+  // The check on a bank moves no points. It only says that a bank is no buy, and first of all that speaks against it.
+  const safety = safetyOf(x), blocked = ['fails', 'unchecked'].includes(safety?.state); return { ...done, kind: x.kind, ...(safety && { safety, blocked }), bad: blocked ? [safety.words, ...done.bad] : done.bad };
 }
 /** Everything rated, the best first. Two with the same points stand in the order of how much is known, then by symbol. */
 export function rank(list, said) {
@@ -58,7 +64,7 @@ export function rank(list, said) {
   rows.forEach((row, index) => { row.place = row.ranked ? index + 1 : null; }); return rows;
 }
 /** The two ends of the list: three to look at first, and of what is held those below the line. Nothing stands at both ends. */
-export function ends(rows, held, said) { const { sell } = readWeights(said), ranked = rows.filter(row => row.ranked); return { buy: ranked.filter(row => row.total >= sell).slice(0, 3), sell: ranked.filter(row => held.has(row.id) && row.total < sell).reverse().slice(0, 3) }; }
+export function ends(rows, held, said) { const { sell } = readWeights(said), ranked = rows.filter(row => row.ranked); return { buy: ranked.filter(row => row.total >= sell && !row.blocked).slice(0, 3), sell: ranked.filter(row => held.has(row.id) && row.total < sell).reverse().slice(0, 3) }; }
 
 /** Funds have a formula of their own, out of 100. `x`: { roll3, roll3Low, place, peers, fall, cost }. */
 export const FUND_MEASURES = Object.freeze([

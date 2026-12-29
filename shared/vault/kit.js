@@ -49,7 +49,7 @@ export function withoutSheet({ day, run, weights, buy, held, facts }) {
 
 Rules
 1. Total is stored points plus web points. Web points start at ${weights.web / 2}. Use the displayed scores. Report any additional facts separately for review.
-2. Buy: the three highest totals of at least ${weights.sell}. Say if I already hold one. Sell: only what I hold, with a total below ${weights.sell}, lowest first.
+2. Buy: the three highest totals of at least ${weights.sell}. Leave out a bank whose Against begins with "no buy". Say if I already hold one. Sell: only what I hold, with a total below ${weights.sell}, lowest first.
 3. Leave out what is not ranked, and say why.
 4. Every figure needs a record: from the table below, or a link. Something you only remember counts nothing.
 5. End with one line for each name, exactly in this form:

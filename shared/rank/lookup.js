@@ -14,7 +14,7 @@ function shares(row, weights) {
   const list = measuresFor(row.money), most = STORED.reduce((sum, part) => sum + weights[part], 0);
   return new Map(list.map(item => [item.name, most ? weights[item.part] * item.weight / list.filter(other => other.part === item.part).reduce((sum, other) => sum + other.weight, 0) / most * 100 : 0]));
 }
-/** `row`: { missing, money, fund }. Gives { first, more }: with `first` it gets a place, `more` makes the points more exact. */
+/** `row`: { missing, money, fund, safety }. Gives { first, more }: with `first` it gets a place, `more` makes the points more exact. `check`: what the safety check of a bank still needs. */
 export function toLookUp(row, said) {
   const weights = readWeights(said), share = shares(row, weights), gaps = row.missing.filter(name => factsOf(name).length).sort((a, b) => HARD.has(a) - HARD.has(b)), missing = new Set(row.missing);
   const observed = [...share].reduce((sum, [name, value]) => sum + (missing.has(name) ? 0 : value), 0);
@@ -30,7 +30,7 @@ export function toLookUp(row, said) {
     for (const fact of ask) if (!first.has(fact)) list.add(fact);
   }
   const enough = Math.round(data) >= weights.ranked;
-  return { observed: Math.round(observed), projected: Math.round(data), machine,
+  return { ...(row.safety?.missing.length && { check: row.safety.missing }), observed: Math.round(observed), projected: Math.round(data), machine,
     first: enough ? [...first] : [], more: enough ? [...more] : [...first, ...more] };
 }
-export const lookUpWords = ({ first, more, machine = [], projected }) => [first.length ? `Enough for a place: ${first.join('; ')}` : '', more.length ? `${first.length ? 'After that' : 'More exact with'}: ${more.join('; ')}` : '', machine.length ? 'Desk data missing: ' + machine.join(', ') : '', projected !== undefined && (first.length || more.length) ? 'With all listed facts: up to ' + projected + '%' : ''].filter(Boolean).join('. ');
+export const lookUpWords = ({ check = [], first, more, machine = [], projected }) => [check.length ? `For the safety check: ${check.join('; ')}` : '', first.length ? `Enough for a place: ${first.join('; ')}` : '', more.length ? `${first.length ? 'After that' : 'More exact with'}: ${more.join('; ')}` : '', machine.length ? 'Desk data missing: ' + machine.join(', ') : '', projected !== undefined && (first.length || more.length) ? 'With all listed facts: up to ' + projected + '%' : ''].filter(Boolean).join('. ');
