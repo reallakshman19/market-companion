@@ -8,6 +8,7 @@ import { News, SymbolHead } from '../panels/Market.jsx';
 import { AddToList } from '../parts/AddToList.jsx';
 import { Answers } from '../parts/Answers.jsx';
 import { Compare } from '../parts/Compare.jsx';
+import { Fundamentals } from '../parts/Fundamentals.jsx';
 import { Ranking } from '../parts/Ranking.jsx';
 import { Rules } from '../parts/Rules.jsx';
 import { Box } from '../ui/Box.jsx';
@@ -91,6 +92,7 @@ function Stock({ item }) {
     <div className="mb-halves"><Box title="Price since 2000, adjusted for splits and bonuses"><PriceChart tall symbol={symbol} settings={settings} onSettings={keep} /></Box>
       <Box title="Value"><Loaded state={{ ...state, data: company }} what="company figures">{data => (data.paper ? <Quiet>{data.paper}. Accounts and ratios exist for shares only.</Quiet> : data.figures?.pe || data.figures?.roce ? <Value company={data} /> : <Quiet>{data.hasToken ? 'Upstox has no ratios for this company.' : NO_TOKEN}</Quiet>)}</Loaded></Box></div>
     {company && <>
+      {!company.paper && <Fundamentals key={symbol} company={company} />}
       {!company.paper && <div className="mb-beside"><Box title="Accounts"><Accounts company={company} /></Box><Box title="Owners"><Owners company={company} /></Box></div>}
       <div className="mb-halves"><Box title={company.paper ? 'Payouts' : 'Dividends, bonuses and splits'} className="mb-short"><Table label="Company events" file={company.about.symbol + '-events'} columns={eventColumns(false)} rows={(company.actions ?? []).map((row, index) => ({ ...row, key: index })).reverse()} empty={company.paper ? 'NSE lists none for this one.' : 'NSE lists none for this share.'} /></Box>
         <Box title="My case"><Case key={symbol} id={symbol} />{company.profile?.about && <><h3>About {company.about.name}</h3><p className="ms-note">{[company.profile.sector, company.profile.size].filter(Boolean).join(', ')}. {company.profile.about}</p></>}</Box></div>

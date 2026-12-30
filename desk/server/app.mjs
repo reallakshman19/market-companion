@@ -358,7 +358,10 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
       const figures = companies.count(share) ?? null, parts = companies.partsOf(share.isin), prices = companies.pricesOf(key), book_ = bookOf(parts.balance);
       const latest = prices.at(-1)?.c, now_ = (each, held) => (each > 0 && latest ? latest / each : held);
       const valued = figures ? { pe: valuedAt(prices, now_(figures.eps, figures.pe), parts.income?.net_profit, figures.earned), pb: valuedAt(prices, now_(figures.book, figures.pb), book_, Object.entries(book_).sort((a, b) => b[0] - a[0])[0]?.[1]) } : { pe: [], pb: [] };
-      return { key, about: { symbol: share.symbol, name: share.name, isin: share.isin }, paper, hasToken: hasToken(), problem: problem?.message ?? null, figures, valued, ...parts, peers: (parts.peers ?? []).filter(peer => symbols.get(peer)) };
+      const staleAccounts = ['income','balance','cash','quarters','owners','ratios','peers','profile']
+        .filter(part => parts[part] && companies.stalePart(share.isin, part));
+      return { key, researchDay: clock.today(), held: portfolio.keys().includes(key), staleAccounts,
+        about: { symbol: share.symbol, name: share.name, isin: share.isin }, paper, hasToken: hasToken(), problem: problem?.message ?? null, figures, valued, ...parts, peers: (parts.peers ?? []).filter(peer => symbols.get(peer)) };
     },
     /** The newest quarterly results of your own shares, or of every share whose figures are held. */
     results(all = false) {
