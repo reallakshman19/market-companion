@@ -18,10 +18,9 @@ const TRIAL = [
   ['IndusInd Bank, April 2024', { kind: 'bank', sales3y: growth(29000, 45748), profit3y: growth(2836, 8950), roe: 15, roa: 1.84, nnpa: 0.57, capital: 17.23 }, 'clear', /found nothing/],
   ['ICICI Bank, May 2018', { kind: 'bank', sales3y: growth(49091, 54966), profit3y: growth(11175, 6777), roe: 7, roa: 0.87, nnpa: 4.77, capital: 18.42, historicalFloor: 10.98 }, 'fails', /^no buy: .* net bad loans of 4\.77%, and 3% is the most$/],
   ['HDFC Bank, April 2018', { kind: 'bank', sales3y: growth(48470, 80241), profit3y: growth(10216, 17487), roe: 18, roa: 1.93, nnpa: 0.4, capital: 14.8, historicalFloor: 11.025 }, 'clear', /found nothing/],
-  // DHFL. Angel Broking Q4 FY18, p. 1 (rounded NNPA), and CARE, 8 May 2018, p. 1.
-  // https://www.angelone.in/get-co-pdf/AngelBrokingResearch_DHFL%20Result%204QFY2018.pdf
+  // DHFL. CARE, 8 May 2018, pp. 1–2. Use the same standalone source for both ratios.
   // https://www.careratings.com/upload/CompanyFiles/PR/Dewan%20Housing%20Finance%20Corporation%20Ltd.-05-08-2018.pdf
-  ['DHFL, May 2018', { kind: 'lender', sales3y: growth(5981.6, 10464.5), profit3y: growth(621.3, 1172.1), roe: 14.1, roa: 1.2, nnpa: 0.5, capital: 15.29 }, 'none', /^none is proven for finance companies that lend\./],
+  ['DHFL, May 2018', { kind: 'lender', sales3y: growth(5981.6, 10464.5), profit3y: growth(621.3, 1172.1), roe: 14.1, roa: 1.17, nnpa: 0.56, capital: 15.29 }, 'none', /^none is proven for finance companies that lend\./],
   // Bajaj Finance Q4 FY18, p. 12. Three-month overdue basis and total capital including Tier II.
   // https://cms-assets.bajajfinserv.in/is/content/bajajfinance/ip-q4fy18-finalpdf?fmt=pdf&scl=1#page=12
   ['Bajaj Finance, May 2018', { kind: 'lender', sales3y: growth(5392, 13329), profit3y: growth(898, 2647), roe: 20, roa: 3.64, nnpa: 0.38, capital: 24.71 }, 'none', /^none is proven for finance companies that lend\./],

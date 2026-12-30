@@ -63,8 +63,8 @@ test('the lender review is explicit in both assistant paths and never implies a 
   assert.match(answer('sell').problems.join(), /up for review/);
 });
 test('a failed lender with sparse data cannot trigger a decision or gain a safety pass', () => {
-  // CARE, 8 May 2018, and Angel Broking, 10 May 2018. RBI superseded DHFL's board on 20 November 2019.
-  const facts = { id: 'DHFL', symbol: 'DHFL', money: true, nnpa: 0.5, capital: 15.29, roe: 14.1, roa: 1.2 };
+  // CARE, 8 May 2018, pp. 1–2. RBI superseded DHFL's board on 20 November 2019.
+  const facts = { id: 'DHFL', symbol: 'DHFL', money: true, nnpa: 0.56, capital: 15.29, roa: 1.17 };
   const [off] = rank([facts]), [on] = rank([{ ...facts, kind: 'lender' }]);
   assert.equal(on.safety.state, 'none');
   assert.equal(on.blocked, false);
