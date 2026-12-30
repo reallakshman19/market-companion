@@ -1,3 +1,4 @@
+import { addSteel } from './steelCycle.js';
 import { annual } from './valuationStudy.js';
 import { fields, readFiling, readCache } from './fundamentalSources.js';
 import { explainSector } from './fundamentalSectors.js';
@@ -13,19 +14,19 @@ function calculate(snapshot) {
   const groups = new Set(['Earnings', ordinary ? 'Cash flow' : financial ? 'Funding' : 'Sector', 'Balance sheet', 'Returns', 'Valuation']);
   const namespace = [isin, asOf, basis, 'fundamentals-v1'].join('/');
   const indexed = new Map();
-  for (const row of [a, b].filter(Boolean)) {
+  for (const row of new Set([a, b, ...(snapshot.steelRows ?? [])].filter(Boolean))) {
     for (const [field, label] of Object.entries(fields)) {
       if (!number(row[field])) continue;
       const id = namespace + '/' + row.end + '/' + field;
       const ref = row.refs?.[field] ?? { source: row.source, location: row.location, published: row.published };
-      const fact = { id, field, label, value: row[field], unit: money(field) ?? (field === 'eps' ? currency + '/share' : unit),
+      const fact = { id, field, label, value: row[field], unit: ({deliveriesMt:'Mt',ordinaryShares:'shares'})[field] ?? money(field) ?? (field === 'eps' ? currency + '/share' : unit),
         end: row.end, months: row.months, basis, ...ref };
       if (['gnpa','nnpa','capital'].includes(field) && basis !== 'standalone') {
         warnings.push('Excluded ' + label + ' outside the standalone accounts.');
         continue;
       }
       facts.push(fact);
-      indexed.set((row === a ? '' : '-') + field, fact);
+      if (row===a || row===b) indexed.set((row === a ? '' : '-') + field, fact);
     }
   }
   if (quote) {
@@ -117,7 +118,13 @@ function calculate(snapshot) {
   });
   const report = { version: 'fundamentals-v1', symbol, isin, asOf, basis, type, unit, origin:snapshot.origin,
     feed:snapshot.coverage, period:a?.end, facts, findings, missing, warnings, coverage };
-  return { ...report, thesis: thesis(report) };
+  if (snapshot.steelRows) addSteel(report,snapshot);
+  const reading=thesis(report);
+  const gap=report.findings.find(x=>x.key==='steelGap');
+  if (gap) reading.revisit.push({text:gap.value>0 ?
+    'Would the valuation still look attractive if margins fell back to the historical median?' :
+    'Check whether deliveries, unit earnings and debt support a margin recovery.',evidence:[gap.id]});
+  return { ...report, thesis: reading };
 }
 
 export function analyseFiling(about, input, today) { return calculate(readFiling(about, input, today)); }

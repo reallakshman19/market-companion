@@ -35,7 +35,9 @@ const round = value => Math.round(value * 20) / 20;
 const dateOf = at => new Date(at + IST).toISOString().slice(0, 10);
 
 const letters = number => String.fromCharCode(65 + number % 26, 65 + Math.floor(number / 26) % 26, 65 + (number * 7) % 26);
-const shares = [...NAMES.map(([symbol, name, price, isin]) => ({ symbol, name, price, isin })), ...Array.from({ length: 595 }, (_, index) => ({ symbol: 'ZZ' + letters(index) + index, name: `Sample Company ${index}`, price: 20 + noise(seedOf('p' + index), 1) * 3000, isin: 'INE' + String(index).padStart(3, '0') + 'Z01010' }))]
+const shares = [...NAMES.map(([symbol, name, price, isin]) => ({ symbol, name, price, isin })), ...Array.from({ length: 594 }, (_, index) => ({ symbol: 'ZZ' + letters(index) + index, name: `Sample Company ${index}`, price: 20 + noise(seedOf('p' + index), 1) * 3000, isin: 'INE' + String(index).padStart(3, '0') + 'Z01010' })),
+  // A real instrument for the filing journey. Analysis never reads the simulation price.
+  {symbol:'TATASTEEL',name:'Tata Steel',price:153.01,isin:'INE081A01020'}]
   .map(row => ({ ...row, key: 'NSE_EQ|' + row.isin }));
 const indices = [['Nifty 50', 'NIFTY', 24000], ['Nifty Bank', 'BANKNIFTY', 60000], ['India VIX', 'INDIA VIX', 13], ['Nifty IT', 'NIFTY IT', 32000], ['Nifty Next 50', 'NIFTY NEXT 50', 70000]].map(([name, symbol, price]) => ({ key: 'NSE_INDEX|' + name, name, symbol, price }));
 /** Small firms, and what trades beside the shares: gold bonds, trusts, a government bond and a company's bond. */

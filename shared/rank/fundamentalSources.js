@@ -1,8 +1,10 @@
+import { cycleRows } from './steelCycle.js';
 import { validDay } from './facts.js';
 import { businessType } from './fundamentalSectors.js';
 
 export const fields = Object.freeze({
   sales: 'Revenue', profit: 'Total profit after tax', continuing: 'Continuing profit after tax',
+  deliveriesMt:'Steel deliveries in million tonnes', ownerEquity:'Equity attributable to owners', ordinaryShares:'Closing ordinary shares in units',
   op: 'Operating profit', ebitda: 'Reported EBITDA', cash: 'Cash from operations',
   capex: 'Capital expenditure as a positive outflow', assets: 'Total assets', liabilities: 'Liabilities excluding equity',
   equity: 'Total book equity', debt: 'Borrowings', netDebt: 'Net debt', eps: 'Basic EPS per ordinary share',
@@ -61,6 +63,8 @@ export function readFiling(about, input, today) {
       if (n == null) continue;
       if (!Number.isFinite(n) || (['assets','liabilities','debt','deposits','advances','capex','gnpa','nnpa','capital'].includes(key) && n < 0) ||
           (['gnpa','nnpa'].includes(key) && n > 100)) throw Error('Check number and sign for ' + key);
+      if (['deliveriesMt','ownerEquity','ordinaryShares'].includes(key) && input.steelYears == null) throw Error('Choose the steel history length for steel inputs.');
+      if ((key==='ordinaryShares' && (!Number.isSafeInteger(n) || n<=0)) || (key==='deliveriesMt' && n<0)) throw Error('Check '+key);
       clean[key] = n;
     }
     if (!Object.keys(fields).some(k => Number.isFinite(clean[k]))) throw Error('Enter at least one numeric line for each period.');
@@ -88,7 +92,12 @@ export function readFiling(about, input, today) {
       if (day !== asOf) warnings.push('Valuation uses the supplied close on ' + day + '.');
     }
   }
-  return select({ ...security, asOf, type, basis, unit, origin: 'Entered filing' }, rows, warnings, price);
+  const snapshot = select({ ...security, asOf, type, basis, unit, origin: 'Entered filing' }, rows, warnings, price);
+  if (input.steelYears != null) {
+    snapshot.steelYears=input.steelYears;
+    snapshot.steelRows=cycleRows(security,rows,input.steelYears,unit,basis);
+  }
+  return snapshot;
 }
 
 const parts = {
