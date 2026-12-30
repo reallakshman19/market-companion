@@ -67,14 +67,20 @@ export function readFacts(rows, { today, held = {}, trusted = new Set() } = {}) 
     good.push({ row, name, day, page, figure, value });
   }
   const close = (a, b) => Math.abs(a - b) <= Math.max(0.5, Math.abs(b) * 0.08), order = (a, b) => (a.day === b.day ? (a.row.revisedAt || 0) - (b.row.revisedAt || 0) || (a.row.id < b.row.id ? -1 : 1) : a.day < b.day ? -1 : 1);
-  const corrected = new Set();
+  const corrected = new Set(), rivals = [];
   for (const [name, [field]] of Object.entries(FIGURES)) {
-    const own = good.filter(item => item.figure && item.name === name).sort(order); let last = null;
+    const own = good.filter(item => item.figure && item.name === name).sort(order), taken = []; let last = null;
     for (const item of own) {
       const against = last?.value ?? held[field] ?? null, far = against !== null && !close(item.value, against) && (Math.sign(item.value) !== Math.sign(against) || item.value / against > 2 || item.value / against < 0.5), same = own.some(other => other !== item && other.page.hostname !== item.page.hostname && (safetyFields.has(field) ? other.day === item.day && other.value === item.value : close(other.value, item.value)));
       if (far && !same && !trusted.has(item.row.id)) { note(item.row, `is far from the last one, ${Number(against.toFixed(2))}. It waits until you have looked at it`, true); continue; }
       if (item.row.revises) corrected.add(item.row.revises);
-      last = { value: item.value, id: item.row.id, link: item.page.href, day: item.day, period: item.row.period, unit: item.figure[1], added: item.row.made, single: !same };
+      last = { value: item.value, id: item.row.id, link: item.page.href, day: item.day, period: item.row.period, unit: item.figure[1], added: item.row.made, single: !same }; taken.push(last);
+    }
+    // Of two reports of the same day the order of the rows decides nothing for a bank's check. One that the owner confirmed counts, or one that corrects the other.
+    if (last && safetyFields.has(field)) {
+      const open = taken.filter(item => item.day === last.day && !corrected.has(item.id)), sure = open.filter(item => trusted.has(item.id)), left = sure.length ? sure : open;
+      if (left.length && !left.includes(last)) last = left.at(-1);
+      const values = [...new Set(left.map(item => item.value))]; if (values.length > 1) rivals.push({ field: name, id: last.id, day: last.day, values, ids: left.map(item => item.id) });
     }
     if (last) figures[field] = last;
   }
@@ -86,6 +92,6 @@ export function readFacts(rows, { today, held = {}, trusted = new Set() } = {}) 
   }
   // Keep the prior observation for comparison, but never use it to clear a newer disputed report.
   const pendingSafety = rejected.filter(({ field, row }) => !corrected.has(row.id) && (!figures[field] || row.day >= figures[field].day))
-    .map(({ name, field, row }) => ({ field: name, id: row.id, day: row.day, previous: figures[field]?.day }));
+    .map(({ name, field, row }) => ({ field: name, id: row.id, day: row.day, previous: figures[field]?.day })).concat(rivals);
   return { figures, ...(pendingSafety.length && { pendingSafety }), web: web.map(({ pages, ...item }) => ({ ...item, single: pages.size < 2 })), notes };
 }

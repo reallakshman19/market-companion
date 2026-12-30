@@ -29,9 +29,10 @@ export const isLender = kind => kind === 'bank' || kind === 'lender';
 export const ALONE = Object.freeze(new Set(['gnpa', 'nnpa', 'nnpaBefore', 'creditCost', 'nim', 'casa', 'cet1', 'capital', 'loanGrowth']));
 /** True when the period of a row says that a figure is the company's own. */
 export function isAlone(period) {
-  const tokens = String(period ?? '').trim().split(/[\s,./():–-]+/).filter(Boolean);
+  const tokens = String(period ?? '').trim().split(/[\s,;./()[\]:'’–—-]+/).filter(Boolean);
   const basis = /^(standalone|unconsolidated)$/i;
-  const date = /^(?:\d{1,4}|fy\d{0,4}|q[1-4]|[1-4]q(?:fy\d{2,4})?|quarter|ended|ending|as|of|at|on|year|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/i;
+  // Quarters, halves and nine months as banks write them: Q2 FY27, Q2FY27, 2QFY27, H1FY27, 9MFY27, FY27Q2. Then dates: 30th, Sep26, September.
+  const date = /^(?:\d{1,4}|\d{1,2}(?:st|nd|rd|th)|fy\d{0,4}(?:q[1-4]|h[12])?|(?:q[1-4]|[1-4]q|h[12]|[12]h|9m)(?:fy\d{2,4})?|quarter|half|months?|ended|ending|as|of|at|on|to|for|year|(?:un)?audited|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\d{2}|\d{4})?)$/i;
   return tokens.filter(word => basis.test(word)).length === 1 && tokens.every(word => basis.test(word) || date.test(word));
 }
 
@@ -49,26 +50,33 @@ export function leastCapital(x) {
 /** The two figures the check can't do without: field, and its name in the tab Facts. */
 export const CHECKED = Object.freeze({ nnpa: 'Net bad loans', capital: 'Total capital' });
 /**
- * { state, words, missing }. 'fails' and 'unchecked' keep a bank from being a buy, and neither makes a sale. 'clear' is only that nothing was
+ * { state, words, missing, conflicts }. 'fails' and 'unchecked' keep a bank from being a buy, and neither makes a sale. 'clear' is only that nothing was
  * found: Yes Bank was clear before its trouble, like a quarter of those in the ten-year test. 'none': another lender, which the check was never tried on.
  */
 export function safetyOf(x) {
-  if (x.kind === 'lender') return { state: 'none', words: 'no safety check, because it was only tried on banks', missing: [] };
+  if (x.kind === 'lender') return { state: 'none', words: 'no safety check, because it was only tried on banks', missing: [], conflicts: [] };
   if (x.kind !== 'bank') return null;
+  // Where reports of the same day disagree, each of their figures is tried. They only matter when some would block the bank and others not.
+  const pending = x.pendingSafety ?? [], told = field => pending.find(item => item.values && item.field === field)?.values, conflicts = [];
+  const over = value => value > LIMITS.nnpa, short = (capital, least) => there(capital) && capital + 1e-9 < least + LIMITS.room, split = list => list.some(Boolean) && !list.every(Boolean);
+  const capitals = told(CHECKED.capital) ?? [x.capital], floors = (told('Total capital it needs') ?? [x.capitalLeast]).map(value => leastCapital({ ...x, capitalLeast: value }));
+  if (split((told(CHECKED.nnpa) ?? [x.nnpa]).map(over))) conflicts.push(CHECKED.nnpa);
+  if (split(capitals.flatMap(capital => floors.map(least => short(capital, least))))) conflicts.push(...[CHECKED.capital, 'Total capital it needs'].filter(told));
   const least = leastCapital(x), missing = Object.keys(CHECKED).filter(field => !there(x[field])).map(field => CHECKED[field]), found = [];
-  if (x.nnpa > LIMITS.nnpa) found.push(`net bad loans of ${say(x.nnpa)}%, and ${LIMITS.nnpa}% is the most`);
-  if (there(x.capital) && x.capital < least + LIMITS.room) found.push(`total capital of ${say(x.capital)}%, and it needs ${say(least)}% with ${LIMITS.room} point to spare`);
+  if (over(x.nnpa) && !conflicts.includes(CHECKED.nnpa)) found.push(`net bad loans of ${say(x.nnpa)}%, and ${LIMITS.nnpa}% is the most`);
+  if (short(x.capital, least) && !conflicts.some(field => field !== CHECKED.nnpa)) found.push(`total capital of ${say(x.capital)}%, and it needs ${say(least)}% with ${LIMITS.room} point to spare`);
   const gaps = [missing.length ? `no figure of its own, or only an old one, for ${missing.join(' and ').toLowerCase()}` : ''];
-  for (const { field, day, previous } of x.pendingSafety ?? []) {
+  for (const { field, day, previous, values } of pending) {
+    if (values && !conflicts.includes(field)) continue;
     if (!missing.includes(field)) missing.push(field);
-    gaps.push(`${field} dated ${day} needs review${previous ? ', prior figure dated ' + previous : ''}`);
+    gaps.push(values ? `${field} dated ${day} is given as ${values.map(value => say(value) + '%').join(' and ')}, on both sides of the limit` : `${field} dated ${day} needs review${previous ? ', prior figure dated ' + previous : ''}`);
   }
   if (there(x.capitalLeast) && x.capitalLeast < least) {
     if (!missing.includes('Total capital it needs')) missing.push('Total capital it needs');
     gaps.push(`reported minimum ${say(x.capitalLeast)}% is below the applicable floor of ${say(least)}%`);
   }
   const gap = gaps.filter(Boolean).join('; ');
-  if (found.length) return { state: 'fails', words: `no buy: it fails the safety check with ${[...found, ...(gap ? [gap] : [])].join('; ')}`, missing };
-  if (gap) return { state: 'unchecked', words: `no buy yet: the safety check couldn't be made${gaps[0] ? ', with ' : '. '}${gap}`, missing };
-  return { state: 'clear', words: `the safety check found nothing, with net bad loans of ${say(x.nnpa)}% and total capital of ${say(x.capital)}% where it needs ${say(least)}%. That is no reason to buy`, missing };
+  if (found.length) return { state: 'fails', words: `no buy: it fails the safety check with ${[...found, ...(gap ? [gap] : [])].join('; ')}`, missing, conflicts };
+  if (gap) return { state: 'unchecked', words: `no buy yet: the safety check couldn't be made${gaps[0] ? ', with ' : '. '}${gap}`, missing, conflicts };
+  return { state: 'clear', words: `the safety check found nothing, with net bad loans of ${say(x.nnpa)}% and total capital of ${say(x.capital)}% where it needs ${say(least)}%. That is no reason to buy`, missing, conflicts };
 }
