@@ -11,21 +11,33 @@ import { CLIENT, madeUpGoogle, SECRET } from './madeUpGoogle.mjs';
 import { program } from './program.mjs';
 
 const INFY = 'NSE_EQ|INE009A01021', SBIN = 'NSE_EQ|INE062A01020', growth = (from, to) => ((to / from) ** (1 / 3) - 1) * 100;
-/** Seven real lenders with what their results said at the time, and what the check says. Yes Bank and IndusInd show what it can't see. [name, figures, state, words]. */
+/** Seven historical examples. Check inputs are percentages in the original reporting basis. Yes Bank and IndusInd show what it can't see. [name, figures, state, words]. */
 const TRIAL = [
   ['Yes Bank, April 2018', { kind: 'bank', sales3y: growth(11572, 20267), profit3y: growth(2005, 4225), roe: 17.7, roa: 1.6, nnpa: 0.64, capital: 18.4, historicalFloor: 10.875, foundBad: 314.96, loanGrowth: 53.9 }, 'clear', /found nothing, .*That is no reason to buy$/],
   ['Lakshmi Vilas Bank, April 2017', { kind: 'bank', sales3y: growth(2187.54, 3349.42), profit3y: growth(59.65, 256.07), roe: 14.39, roa: 0.83, nnpa: 1.76, capital: 10.38, historicalFloor: 10.25 }, 'fails', /total capital of 10\.38%, and it needs 10\.25% with 1 point to spare$/],
   ['IndusInd Bank, April 2024', { kind: 'bank', sales3y: growth(29000, 45748), profit3y: growth(2836, 8950), roe: 15, roa: 1.84, nnpa: 0.57, capital: 17.23 }, 'clear', /found nothing/],
   ['ICICI Bank, May 2018', { kind: 'bank', sales3y: growth(49091, 54966), profit3y: growth(11175, 6777), roe: 7, roa: 0.87, nnpa: 4.77, capital: 18.42, historicalFloor: 10.98 }, 'fails', /^no buy: .* net bad loans of 4\.77%, and 3% is the most$/],
   ['HDFC Bank, April 2018', { kind: 'bank', sales3y: growth(48470, 80241), profit3y: growth(10216, 17487), roe: 18, roa: 1.93, nnpa: 0.4, capital: 14.8, historicalFloor: 11.025 }, 'clear', /found nothing/],
-  ['DHFL, April 2018', { kind: 'lender', sales3y: growth(5981.6, 10464.5), profit3y: growth(621.3, 1172.1), roe: 14.1, roa: 1.2, nnpa: 0.5, capital: 15.3 }, 'none', /only tried on banks/],
-  ['Bajaj Finance, May 2018', { kind: 'lender', sales3y: growth(5392, 13329), profit3y: growth(898, 2647), roe: 20, roa: 3.64, nnpa: 9, capital: 5 }, 'none', /only tried on banks/],
+  // DHFL. CARE, 8 May 2018, pp. 1–2. Use the same standalone source for both ratios.
+  // https://www.careratings.com/upload/CompanyFiles/PR/Dewan%20Housing%20Finance%20Corporation%20Ltd.-05-08-2018.pdf
+  ['DHFL, May 2018', { kind: 'lender', sales3y: growth(5981.6, 10464.5), profit3y: growth(621.3, 1172.1), roe: 14.1, roa: 1.17, nnpa: 0.56, capital: 15.29 }, 'none', /^none is proven for finance companies that lend\./],
+  // Bajaj Finance Q4 FY18, p. 12. Three-month overdue basis and total capital including Tier II.
+  // https://cms-assets.bajajfinserv.in/is/content/bajajfinance/ip-q4fy18-finalpdf?fmt=pdf&scl=1#page=12
+  ['Bajaj Finance, May 2018', { kind: 'lender', sales3y: growth(5392, 13329), profit3y: growth(898, 2647), roe: 20, roa: 3.64, nnpa: 0.38, capital: 24.71 }, 'none', /^none is proven for finance companies that lend\./],
 ];
 test('real lenders: the check gives and takes no points, and says what it found', () => {
   for (const [name, { kind, ...figures }, state, words] of TRIAL) {
     const old = rate({ ...figures, money: true }), { kind: _, safety, blocked, ...own } = rate({ ...figures, money: true, kind }), front = blocked ? [safety.words] : [];
     assert.deepEqual(own, { ...old, bad: [...front, ...old.bad] }, name + ': every point, measure and gap as before'); assert.equal(safety.state, state, name); assert.match(safety.words, words, name); assert.equal(blocked, state === 'fails', name);
   }
+});
+test('another lender: no check is claimed, nothing is blocked, and the bank\'s limits are not borrowed', () => {
+  const x = { id: 'a', symbol: 'AAA', money: true, sales3y: 15, profit3y: 18, roe: 17, roa: 1.9, pe: 10, peMiddle: 14, sectorPe: 14, pb: 2, pbMiddle: 3, close: 120, sma200: 100, month6: 0.2, high52: 122, atr: 2, announced: { points: 4, words: 'x' }, tone: { value: 0.5, count: 3 }, sectorTone: { value: 0.4 }, promotersChange: 0, foreignChange: 1 }, plain = rate(x);
+  for (const figures of [{}, { nnpa: 0.55, capital: 15.3 }, { nnpa: 42.7, capital: 13.54 }]) {
+    const row = rate({ ...x, ...figures, kind: 'lender' }); assert.deepEqual([row.total, row.ranked, row.blocked, row.safety.state, row.safety.missing.length], [plain.total, true, false, 'none', 0]);
+    assert.match(row.safety.words, /only 5 of the 10 .* most of its alarms were false$/); assert.doesNotMatch(row.safety.words, /found nothing|clear|pass|only tried on banks/); assert.deepEqual(row.bad, plain.bad);
+  }
+  assert.equal(ends(rank([{ ...x, nnpa: 42.7, kind: 'lender' }]), new Set()).buy.length, 1, 'no rule keeps it out, as none held up');
 });
 test('without a kind nothing counts differently, and a company or a missing view is told apart', () => {
   const x = { id: 'a', symbol: 'AAA', sales3y: 9, profit3y: 7, roce: 14, cashToProfit: 80, liabilityRatio: 50, roe: 14, roa: 1.2, pe: 20, sectorPe: 22, pb: 2, close: 100, sma200: 95 };

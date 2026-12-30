@@ -5,7 +5,7 @@
  * Each measure is worth nothing at `bad`, everything at `good`, and a share of it in between. A measure that is missing
  * counts as the middle, and lowers `data`. Below `ranked` percent of the data a company gets no place.
  */
-import { byConcern, NO_VIEW, safetyOf } from './lenders.js';
+import { byConcern, isLender, NO_VIEW, safetyOf } from './lenders.js';
 
 export const START_WEIGHTS = Object.freeze({ business: 25, price: 15, trend: 10, events: 10, news: 10, web: 30, ranked: 75, sell: 55 });
 export const PART_NAMES = Object.freeze({ business: 'Business', price: 'Price', trend: 'Trend and risk', events: 'Events', news: 'News', web: 'Facts from the web' });
@@ -65,9 +65,18 @@ export function rank(list, said) {
 }
 /**
  * The two ends of the list: three to look at first, and of what is held those below the line. Nothing stands at both ends.
- * With the sectors switched on, a held bank below the line is no sale. All of those stand in `review`.
+ * With the sectors switched on, held banks and other lenders below the line go to review.
  */
-export function ends(rows, held, said) { const { sell } = readWeights(said), ranked = rows.filter(row => row.ranked), low = ranked.filter(row => held.has(row.id) && row.total < sell).reverse(), bank = row => row.kind === 'bank'; return { buy: ranked.filter(row => row.total >= sell && !row.blocked).slice(0, 3), sell: low.filter(row => !bank(row)).slice(0, 3), review: low.filter(bank).sort(byConcern) }; }
+export function ends(rows, held, said) {
+  const { sell } = readWeights(said);
+  const ranked = rows.filter(row => row.ranked);
+  const low = ranked.filter(row => held.has(row.id) && row.total < sell).reverse();
+  return {
+    buy: ranked.filter(row => row.total >= sell && !row.blocked).slice(0, 3),
+    sell: low.filter(row => !isLender(row.kind)).slice(0, 3),
+    review: low.filter(row => isLender(row.kind)).sort(byConcern),
+  };
+}
 
 /** Funds have a formula of their own, out of 100. `x`: { roll3, roll3Low, place, peers, fall, cost }. */
 export const FUND_MEASURES = Object.freeze([

@@ -22,6 +22,10 @@ export function freezeRun(store, state, trigger) {
   store.putDoc('rankingHistory', 'latest', info);
   return run;
 }
+// Historical answers are graded against the saved lists, including runs before Review existed.
+export function savedSide(info, key) {
+  return ['buy', 'sell', 'review'].find(side => info[side]?.some(pick => pick.key === key)) ?? 'none';
+}
 export function snapshotOf(store, run) {
   const info = store.doc('rankRun', run), data = store.doc('rankPayload', run);
   if (!data || !info) throw Object.assign(new Error('No saved ranking for this version'), { status: 404 });

@@ -47,14 +47,20 @@ export function leastCapital(x) {
     : LARGEST[x.symbol] ?? (SMALL.has(x.symbol) || /small fin/i.test(x.name ?? '') ? 15 : 11.5);
   return there(x.capitalLeast) ? Math.max(floor, x.capitalLeast) : floor;
 }
+/**
+ * What another lender says in place of a check. On 30 December 2026 one was tried on 55 of them, failed ones included, in the yearly reviews of
+ * 2014 to 2024: two or more of five signs (leverage, thin earnings, a sprint in assets, dear funding, a falling share). It caught 6 of 19 reviews
+ * that trouble followed, at 5 of 10 lenders, with 41 false alarms, under the pass mark set before. At their last review before it, the bank check caught 4 of the 10, and not DHFL.
+ */
+export const NO_LENDER_CHECK = 'none is proven for finance companies that lend. The one tried on 55 of them warned of trouble at only 5 of the 10 that got into it, and most of its alarms were false';
 /** The two figures the check can't do without: field, and its name in the tab Facts. */
 export const CHECKED = Object.freeze({ nnpa: 'Net bad loans', capital: 'Total capital' });
 /**
  * { state, words, missing, conflicts }. 'fails' and 'unchecked' keep a bank from being a buy, and neither moves a point. 'clear' is only that nothing was
- * found: Yes Bank was clear before its trouble, like a quarter of those in the ten-year test. 'none': another lender, which the check was never tried on.
+ * found: Yes Bank was clear before its trouble, like a quarter of those in the ten-year test. 'none': another lender, for which no check is proven.
  */
 export function safetyOf(x) {
-  if (x.kind === 'lender') return { state: 'none', words: 'no safety check, because it was only tried on banks', missing: [], conflicts: [] };
+  if (x.kind === 'lender') return { state: 'none', words: NO_LENDER_CHECK, missing: [], conflicts: [] };
   if (x.kind !== 'bank') return null;
   // Where reports of the same day disagree, each of their figures is tried. They only matter when some would block the bank and others not.
   const pending = x.pendingSafety ?? [], told = field => pending.find(item => item.values && item.field === field)?.values, conflicts = [];
@@ -80,14 +86,17 @@ export function safetyOf(x) {
   if (gap) return { state: 'unchecked', words: `no buy yet: the safety check couldn't be made${gaps[0] ? ', with ' : '. '}${gap}`, missing, conflicts };
   return { state: 'clear', words: `the safety check found nothing, with net bad loans of ${say(x.nnpa)}% and total capital of ${say(x.capital)}% where it needs ${say(least)}%. That is no reason to buy`, missing, conflicts };
 }
-const FIRST = ['fails', 'unchecked', 'clear'];
+const priority = row => row.safety?.state === 'fails' ? 0 : row.safety?.state === 'unchecked' ? 1 : 2;
 /** The more serious first: a bank that fails the check, then one that couldn't be checked, then the fewest points. */
-export const byConcern = (a, b) => FIRST.indexOf(a.safety?.state) - FIRST.indexOf(b.safety?.state) || a.total - b.total;
+export const byConcern = (a, b) => priority(a) - priority(b) || a.total - b.total;
 /**
- * What a held bank below the owner's line says in place of a sale. Owner's decision of 30 December 2026: in the ten-year test 163 of 210
- * such scores had no trouble within two years, so few points alone are a reason to look again and no reason to sell.
+ * What a held bank or other lender below the owner's line says in place of a sale. Owner's decision of 30 December 2026: in the ten-year test 163 of 210
+ * bank reviews and 126 of 136 non-bank lender reviews had no trouble within two years.
  */
 export function reviewWords({ total, safety }, line) {
+  if (safety.state === 'none') {
+    return `Review this lender. It has ${total} points, below your line of ${line}. No safety check is proven for non-bank lenders`;
+  }
   const words = safety.words.replace(/^no buy(?: yet)?: /, '').replace(/\. That is no reason to buy$/, ''), points = `${total} points, and your line is ${line}`;
   if (safety.state === 'fails') return `Review this one first: ${words}. It has ${points}`;
   if (safety.state === 'unchecked') return `Review, and complete the safety check first: ${words}. It has ${points}`;
