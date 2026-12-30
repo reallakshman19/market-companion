@@ -227,7 +227,7 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
     try {
       record(); const result = await sync.run(options); record(); if (log.unsent().length) await sync.run(); const id = await sync.sheetId(); inbox = await sync.inbox();
       const there = new Set(inbox.map(row => row.id)), mine = own().filter(row => !row.sent && row.state === 'waiting'), out = mine.filter(row => !there.has(row.id)); if (out.length) await google.append(id, 'inbox', out); for (const row of mine) setOwn(row.id, { sent: true });
-      const weights = ranking()?.weights(), wanted = id + JSON.stringify(weights ?? {}); if (rulesOf !== wanted) { await google.rules(id, rulesFor(weights)); rulesOf = wanted; }
+      const list = ranking(), weights = list && { ...list.weights(), ...(list.reviews() && { review: true }) }, wanted = id + JSON.stringify(weights ?? {}); if (rulesOf !== wanted) { await google.rules(id, rulesFor(weights)); rulesOf = wanted; }
       await show(id); await showRanking(id); live.tell('vault', {}); return { ...result, note: `${result.came} in, ${result.went} out` };
     } catch (error) { if (error.status === 401) key.forgetAccess(); log.setState({ error: error.message }); live.tell('vault', {}); throw error; }
   }

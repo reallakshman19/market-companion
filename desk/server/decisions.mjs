@@ -7,7 +7,7 @@ import { dayText, istDate } from './clock.mjs';
 export function freezeRun(store, state, trigger) {
   const { rows, weights, day, at, funds, inputs, notes, newsDays, announcedSince } = state;
   const held = new Set(rows.filter(row => row.held).map(row => row.id));
-  const { buy, sell } = ends(rows, held, weights);
+  const { buy, sell, review } = ends(rows, held, weights);
   const pick = row => ({ key: row.id, symbol: row.symbol, points: row.total });
   const snapshot = JSON.stringify({ version: 1, day, weights, rows, funds, inputs: [...inputs], notes, newsDays, announcedSince });
   const digest = createHash('sha256').update(snapshot).digest('hex');
@@ -16,7 +16,7 @@ export function freezeRun(store, state, trigger) {
   const run = String(at) + '-' + digest.slice(0, 12) + '-' + ((previous?.sequence ?? 0) + 1);
   const info = { run, day, at, known: istDate(at), trigger, digest, sequence: (previous?.sequence ?? 0) + 1,
     ranked: rows.filter(row => row.ranked).length, total: rows.length, floor: weights.sell,
-    buy: buy.map(pick), sell: sell.map(pick) };
+    buy: buy.map(pick), sell: sell.map(pick), ...(review.length && { review: review.map(pick) }) };
   store.putDoc('rankPayload', run, { compressed: gzipSync(snapshot).toString('base64') });
   store.putDoc('rankRun', run, info);
   store.putDoc('rankingHistory', 'latest', info);

@@ -33,11 +33,12 @@ export function checkAnswer(row, x) {
   if (!x?.known) return { state: 'bad', figures: 0, problems: ['names no company or fund that the ranking has'] };
   if (x.knownOn && x.asked !== x.knownOn) problems.push('no matching dated ranking for this answer');
   if (!x.eligible && !x.fund && side === 'buy' && !(x.place >= 1 && x.place <= 3)) problems.push('outside the top three');
-  if (x.eligible && x.eligible !== side) problems.push('outside the saved shortlist');
+  if (x.eligible === 'review' && side === 'sell') problems.push('says sell, but a bank you hold below your line is up for review');
+  else if (x.eligible && x.eligible !== side) problems.push('outside the saved shortlist');
   if (x.total !== undefined && points !== x.total) problems.push('total differs from this ranking');
   const run = citedRun(row.rows);
   if (run && run !== x.run) problems.push('the cited ranking version differs');
-  if (!['buy', 'sell'].includes(side)) problems.push('doesn\'t say buy or sell'); if (points === null) problems.push('gives no points');
+  if (!['buy', 'sell'].includes(side) && !(side === 'review' && x.eligible === 'review')) problems.push('doesn\'t say buy or sell'); if (points === null) problems.push('gives no points');
   if (!x.fund && points !== null && stored !== null && web !== null && Math.abs(stored + web - points) > 0.01) problems.push(`${stored} and ${web} don't make ${points}`);
   if (!x.fund && (stored === null || web === null)) problems.push('leaves out the stored points or the web points');
   if (stored !== null && x.stored !== null && stored !== x.stored && !x.earlier?.includes(stored)) problems.push(`says ${stored} stored points, the ranking has ${x.stored}`); if (x.fund && points !== null && points !== x.total) problems.push(`says ${points} points, the ranking has ${x.total}`);
@@ -67,7 +68,7 @@ export function checkAnswer(row, x) {
 
 /** An answer pasted as text: lines of the form  buy | INFY | 74 | 56 | 18 | for | against | rows. */
 export function readPasted(text) {
-  return String(text ?? '').split(/\r?\n/).flatMap(line => { const cells = line.replace(/^\s*\|?|\|?\s*$/g, '').split('|').map(cell => cell.replace(/\*\*|`/g, '').trim()); return cells.length >= 7 && /^(?:buy|sell)$/i.test(cells[0]) && cells[1] ? [{ side: cells[0].toLowerCase(), name: cells[1].slice(0, 120), points: cells[2], stored: cells[3], web: cells[4], for: cells[5].slice(0, 1_000), against: cells[6].slice(0, 1_000), rows: (cells[7] ?? '').slice(0, 500) }] : []; });
+  return String(text ?? '').split(/\r?\n/).flatMap(line => { const cells = line.replace(/^\s*\|?|\|?\s*$/g, '').split('|').map(cell => cell.replace(/\*\*|`/g, '').trim()); return cells.length >= 7 && /^(?:buy|sell|review)$/i.test(cells[0]) && cells[1] ? [{ side: cells[0].toLowerCase(), name: cells[1].slice(0, 120), points: cells[2], stored: cells[3], web: cells[4], for: cells[5].slice(0, 1_000), against: cells[6].slice(0, 1_000), rows: (cells[7] ?? '').slice(0, 500) }] : []; });
 }
 export const SPANS = Object.freeze([['1 month', 1], ['3 months', 3], ['6 months', 6], ['1 year', 12]]);
 /** The share's move and the index's over the same days. Null while the span isn't over. */

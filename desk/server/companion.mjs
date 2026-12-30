@@ -15,6 +15,11 @@ export function compareSessions(old, current) {
     }
     const parts = Object.keys(row.parts).filter(k => row.parts[k] !== before.parts[k]);
     if (row.web !== before.web) parts.push('web');
+    const from = before.safety?.state ?? 'off', to = row.safety?.state ?? 'off';
+    if (from !== to) parts.push(`Bank check: ${from} → ${to}`);
+    if (Boolean(before.blocked) !== Boolean(row.blocked)) parts.push(row.blocked ? 'Buy blocked' : 'Buy restriction lifted');
+    if (Boolean(before.review) !== Boolean(row.review)) parts.push(row.review ? 'Up for review' : 'No longer up for review');
+    if (before.ranked !== row.ranked) parts.push(row.ranked ? 'Ranked' : 'Unranked');
     if (!parts.length && before.place === row.place && before.data === row.data && before.total === row.total) continue;
     changes.push({ symbol: row.symbol, from: before.place, to: row.place, delta: row.total - before.total,
       reason: parts.join(', ') || (before.data !== row.data ? 'Coverage' : 'Relative order') });
