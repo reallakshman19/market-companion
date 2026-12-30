@@ -50,7 +50,7 @@ export function leastCapital(x) {
 /** The two figures the check can't do without: field, and its name in the tab Facts. */
 export const CHECKED = Object.freeze({ nnpa: 'Net bad loans', capital: 'Total capital' });
 /**
- * { state, words, missing, conflicts }. 'fails' and 'unchecked' keep a bank from being a buy, and neither makes a sale. 'clear' is only that nothing was
+ * { state, words, missing, conflicts }. 'fails' and 'unchecked' keep a bank from being a buy, and neither moves a point. 'clear' is only that nothing was
  * found: Yes Bank was clear before its trouble, like a quarter of those in the ten-year test. 'none': another lender, which the check was never tried on.
  */
 export function safetyOf(x) {
@@ -79,4 +79,17 @@ export function safetyOf(x) {
   if (found.length) return { state: 'fails', words: `no buy: it fails the safety check with ${[...found, ...(gap ? [gap] : [])].join('; ')}`, missing, conflicts };
   if (gap) return { state: 'unchecked', words: `no buy yet: the safety check couldn't be made${gaps[0] ? ', with ' : '. '}${gap}`, missing, conflicts };
   return { state: 'clear', words: `the safety check found nothing, with net bad loans of ${say(x.nnpa)}% and total capital of ${say(x.capital)}% where it needs ${say(least)}%. That is no reason to buy`, missing, conflicts };
+}
+const FIRST = ['fails', 'unchecked', 'clear'];
+/** The more serious first: a bank that fails the check, then one that couldn't be checked, then the fewest points. */
+export const byConcern = (a, b) => FIRST.indexOf(a.safety?.state) - FIRST.indexOf(b.safety?.state) || a.total - b.total;
+/**
+ * What a held bank below the owner's line says in place of a sale. Owner's decision of 30 December 2026: in the ten-year test 163 of 210
+ * such scores had no trouble within two years, so few points alone are a reason to look again and no reason to sell.
+ */
+export function reviewWords({ total, safety }, line) {
+  const words = safety.words.replace(/^no buy(?: yet)?: /, '').replace(/\. That is no reason to buy$/, ''), points = `${total} points, and your line is ${line}`;
+  if (safety.state === 'fails') return `Review this one first: ${words}. It has ${points}`;
+  if (safety.state === 'unchecked') return `Review, and complete the safety check first: ${words}. It has ${points}`;
+  return `Review, no sale on points alone: ${points}. T${words.slice(1)}`;
 }

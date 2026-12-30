@@ -4,6 +4,8 @@ import { sinceThen, SPANS } from '../../shared/rank/answers.js';
 
 /** Freeze one independent decision per issuer, direction and assistant per day. */
 export function recordDecision(store, row) {
+  // A review names no direction, so nothing about it can be right or wrong later.
+  if (/^\s*review\s*$/i.test(row.side)) return;
   if (row.state !== 'good' || !row.run || !row.key || row.key.startsWith('FUND|')) return;
   const key = JSON.stringify([row.asked, row.by, row.side, row.key]);
   if (!store.doc('answerDecision', key)) store.putDoc('answerDecision', key, row);
