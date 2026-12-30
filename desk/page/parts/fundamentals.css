@@ -1,0 +1,19 @@
+.mc-fundamentals { min-width: 0; overflow-wrap: anywhere; }
+.mc-fundamentals summary { cursor: pointer; padding: 8px 0; font-size: 14px; }
+.mc-fundamentals > summary { font-weight: 700; }
+.mc-fundamentals .mc-reasons, .mc-fundamentals .mc-fields {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 12px;
+}
+.mc-fundamentals .mc-area, .mc-fundamentals .mc-reasons > div {
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 8px; padding: 12px; margin: 8px 0; min-width: 0;
+}
+.mc-fundamentals .mc-cautions { border-inline-start: 3px solid #b88427; padding-block: 6px; }
+.mc-fundamentals :is(ul, p) { margin: 8px 0; }
+.mc-fundamentals ul { padding-inline-start: 20px; }
+.mc-fundamentals .mc-fields label { display: grid; gap: 4px; min-width: 0; }
+.mc-fundamentals :is(input, select, textarea) { width: 100%; min-width: 0; box-sizing: border-box; }
+.mc-fundamentals textarea { display: block; resize: vertical; margin: 8px 0; }
+.mc-fundamentals pre { white-space: pre-wrap; font-size: 14px; }
+.mc-fundamentals button[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 4px; }
+.mc-fundamentals .mb-tools { flex-wrap: wrap; }

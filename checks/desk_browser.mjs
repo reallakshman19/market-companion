@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { zip } from './pack_desk.mjs';
 import { fileURLToPath } from 'node:url';
+import { checkFilings } from './filing_browser.mjs';
 import { chromium } from 'playwright';
 import { createApi } from '../desk/server/api.mjs';
 import { createApp } from '../desk/server/app.mjs';
@@ -115,6 +116,12 @@ async function views(browser, run) {
       assert.deepEqual(kept, [], 'tables without an export');
       assert.equal(small.length, 0, 'other text sizes: ' + [...new Set(small)]);
       assert.deepEqual(trouble, []);
+    });
+    if (size === 'small') await check('historical fundamentals on the share page', async () => {
+      page.setDefaultTimeout(10000);
+      const result = await checkFilings(page, go, run.app, shot);
+      assert.deepEqual(trouble, []);
+      return result;
     });
     await check(size + ' asks only the program on this PC for market data', () => assert.deepEqual(outside.filter(url => /upstox|nseindia|mfapi|frankfurter|gold-api|binance|coinbase/i.test(url)), []));
     await context.close();
