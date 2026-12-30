@@ -1,3 +1,4 @@
+import { aluminiumScope } from '../../../shared/rank/aluminium.js';
 import React, { useState } from 'react';
 import { analyseCompany, analyseFiling, evidencePacket } from '../../../shared/rank/fundamentals.js';
 import { isSteel } from '../../../shared/rank/steelCycle.js';
@@ -62,6 +63,13 @@ function Findings({ report }) {
     <p>{report.period ? 'Period ending ' + report.period + ' · ' + report.basis + ' · ' + report.unit : 'No annual period in scope.'}</p>
     <p className="ms-note">{t.scope} Exports include source links and inputs, without portfolio quantities or a trade instruction.</p>
     {!!report.warnings.length && <ul className="mc-cautions">{report.warnings.map((x,i) => <li key={i}>{x}</li>)}</ul>}
+    {report.aluminium && <section aria-label="Aluminium evidence" className="mc-area">
+      <h3>{report.aluminium.scope} · {report.aluminium.measure}</h3>
+      <div className="mc-reasons">{report.findings.filter(f=>f.group==='Aluminium operations').map(f=>
+        <div key={f.id}>{f.label}<br/><b>{format(f.value,f.unit)}</b></div>)}</div>
+      <p>Open Aluminium operations below for formulas and dated sources. LME measures the market price.
+        Group power and fuel includes other businesses.</p>
+    </section>}
     {report.steel && <SteelHistory report={report}/>}
     <h3>Interpretation</h3>
     <div className="mc-reasons">
@@ -102,6 +110,19 @@ function Columns() {
     </div>
   </>;
 }
+function AluminiumInput({about}) {
+  const scope=aluminiumScope(about);
+  if (!scope) return null;
+  return <details className="mc-area"><summary>Add aluminium disclosures</summary>
+    <p>Attach this optional object as <b>aluminium</b> inside each March annual row. Use consolidated INR crore.
+      Give the statement and segment pages in the annual location. Use revenue before eliminations and the corresponding segment result.</p>
+    <pre>{JSON.stringify({...scope,revenue:null,result:null,powerFuel:null,outputKt:null,
+      lme:{end:'YYYY-03-31',usdPerT:null,published:'YYYY-MM-DD',source:'HTTPS link',location:'Table or page'}},null,2)}</pre>
+    <p>Enter group power and fuel, primary aluminium production in thousand tonnes and the matching fiscal year's
+      LME cash average in USD per tonne. Give the benchmark its own source and date. Omit unavailable entries.</p>
+  </details>;
+}
+
 function Panel({ company }) {
   const [mode, setMode] = useState('feed');
   const [answer, setAnswer] = useState(null);
@@ -133,6 +154,7 @@ function Panel({ company }) {
     {mode === 'feed' ? feed() : <>
       <form key={mode} onSubmit={show} onChange={reset}>
         {mode === 'columns' ? <Columns/> : <p>Use one basis and unit. Include releases as separate annual rows, with the actual publication date for each comparative. A close must have the same currency and share basis as annual basic EPS.</p>}
+        {mode==='json' && <AluminiumInput about={company.about}/>}
         {mode==='json' && isSteel(company.about) && <div className="mc-area">
           <label>Steel cycle history<select name="steelYears">
             <option value="">Use filing setting if supplied</option>
