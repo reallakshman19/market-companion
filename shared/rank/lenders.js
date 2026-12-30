@@ -50,7 +50,7 @@ export function leastCapital(x) {
 /**
  * What another lender says in place of a check. On 30 December 2026 one was tried on 55 of them, failed ones included, in the yearly reviews of
  * 2014 to 2024: two or more of five signs (leverage, thin earnings, a sprint in assets, dear funding, a falling share). It caught 6 of 19 reviews
- * that trouble followed, at 5 of 10 lenders, with 40 false alarms, under the pass mark set before. At their last review before it, the bank check caught 4 of the 10, and not DHFL.
+ * that trouble followed, at 5 of 10 lenders, with 41 false alarms, under the pass mark set before. At their last review before it, the bank check caught 4 of the 10, and not DHFL.
  */
 export const NO_LENDER_CHECK = 'none is proven for finance companies that lend. The one tried on 55 of them warned of trouble at only 5 of the 10 that got into it, and most of its alarms were false';
 /** The two figures the check can't do without: field, and its name in the tab Facts. */
