@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createStore} from '../server/store.mjs';
 import {dossier,combine} from '../server/dossier.mjs';
+import {monitor} from '../../shared/rank/monitor.js';
 import {valuation,daily,events,interpretations,packet} from '../../shared/rank/dailyResearch.js';
 
 const today='2026-12-28',key='NSE_EQ|INE040A01034',symbol='HDFCBANK';
@@ -53,4 +54,17 @@ test('private answers preserve nulls and filter unheld keys',()=>{
   assert.equal(rows[0].metrics.weight,100);
   assert.equal(daily({...d,book:[{...h,value:null}]},data,63)[0].metrics.weight,null);
   assert.equal(daily({...d,book:[]},data,63).length,0);
+});
+test('no news collected is a gap, never a sign that all is within limits',()=>{
+  const rule=[{key,symbol,metric:'adverse',limit:0,op:'>'}],data={index:[],rows:[r]},base={book:[h],today,day:r.asOf};
+  const state=d=>{const [row]=daily({...base,...d},data,63,rule);return [row.thesis[0].now,row.metrics.adverse,row.metrics.events,packet([row],[]).coverageDays,row.warnings.filter(w=>/news/i.test(w)).join()];};
+  assert.deepEqual(state({stories:[],dates:0}),['Missing',null,null,0,'No news collected']);
+  assert.deepEqual(state({stories:[{...s,direct:['other']}],dates:12}),['Missing',null,0,12,'No news on this issuer']);
+  assert.deepEqual(state({stories:[{...s,title:'HDFC Bank wins an award'}],dates:12}),['Within',0,1,12,'']);
+  assert.deepEqual(state({stories:[{...s,title:'HDFC Bank service disruption hits payments'}],dates:12}),['Review',1,1,12,'']);
+  const [row]=daily({...base,stories:[],dates:0},data,63,rule);
+  for(const k of ['adverse','positive','events'])assert.equal(row.answers.find(x=>x.key===k).value,null);
+  // The daily monitor reads the same rule the same way.
+  const plan={financials:[],rules:rule,shocks:[]};
+  assert.equal(monitor({...base,stories:[],dates:0,book:[{...h,flags:[]}]},plan).checks[0][5],'Missing');
 });

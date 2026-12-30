@@ -34,7 +34,7 @@ export function conflictingIds(rows) {
   }
   return bad;
 }
-const number = value => (value === '' || value === null || value === undefined ? null : Number(value));
+const number = value => (value === null || value === undefined || (typeof value === 'string' && !value.trim()) ? null : Number(value));
 const dayText = day => String(day).replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3'), dayNumber = text => Number(String(text).slice(0, 10).replaceAll('-', ''));
 /** What a row says, without its number and its time. Two rows that say the same are equal here. */
 export const sayingOf = row => JSON.stringify(FIELDS.map(field => { const value = row[field]; return value === null || value === undefined ? '' : typeof value === 'number' ? Number(value.toPrecision(12)) : value; }));
@@ -48,7 +48,8 @@ export function toTrade(row, id = rootOf(row)) {
   if (!Object.hasOwn(KINDS, row.act)) return null;
   const qty = number(row.qty), price = number(row.price), charges = number(row.charges), day = dayNumber(row.day); let terms = null;
   try { terms = row.terms ? JSON.parse(row.terms) : null; } catch { return null; }
-  if (!validDay(row.day) || !Number.isFinite(qty) || (['buy', 'sell', 'sip'].includes(row.act) && !(price > 0))) return null;
+  // Bonus shares and gifts are bought for 0, as the book allows. A price that is missing is something else, and so is an instalment of 0.
+  if (!validDay(row.day) || !Number.isFinite(qty) || (['buy', 'sell'].includes(row.act) && !(price !== null && price >= 0)) || (row.act === 'sip' && !(price > 0))) return null;
   if (!(day >= 19_000_101 && day < 21_000_101) || !(qty > 0) || ![price, charges].every(value => value === null || (Number.isFinite(value) && value >= 0)) || !/^[A-Z_]+\|./.test(row.code)) return null;
   return { uid: id, account: String(row.account || 'Main').slice(0, 40), day, kind: row.act, asset: String(row.kind || 'other'), key: String(row.code), name: String(row.name || row.code), qty, price, charges, note: String(row.note ?? ''), bought: String(row.bought ?? ''), terms, seq: number(row.order) ?? 0, proof: String(row.proof ?? '') };
 }

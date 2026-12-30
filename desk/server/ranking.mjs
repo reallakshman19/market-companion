@@ -109,6 +109,10 @@ export function createRanking({ store, clock, live, symbols, history, companies,
       Object.keys(FIGURES).find(name => FIGURES[name][0] === field), fact.value, fact.unit, fact.day, fact.period, fact.link].join(' '));
     return { ...row, sources };
   };
+  /** A version of the ranking as it was saved, or null when there is none of that name or it was altered. */
+  function savedRun(run) { try { const saved = snapshotOf(store, run); return { ...saved, inputs: new Map(saved.inputs) }; } catch { return null; } }
+  /** The facts that counted in a saved version. The rows in the tab Facts may say something else by now. */
+  const evidenceOf = x => [...Object.entries(x?.facts ?? {}).map(([field, fact]) => ({ ...fact, field: Object.keys(FIGURES).find(name => FIGURES[name][0] === field) ?? field })), ...(x?.web ?? []).map(({ id, name, day }) => ({ id, field: name, value: 'yes', unit: '', period: '', day }))];
   return {
     invalidate() { current = null; work.old = true; },
     snapshot: run => snapshotOf(store, run),
@@ -137,16 +141,16 @@ export function createRanking({ store, clock, live, symbols, history, companies,
       const research = describeFacts(factRows().filter(r => r.of === row.isin), x, key => store.doc('factOrigin', key));
       return { ...row, research, previous, reason, day, run: current.run, headlines: x?.tone?.rows ?? [], announcements: x?.announced?.rows ?? [], happened: x?.web ?? [], facts: Object.entries(x?.facts ?? {}).map(([field, fact]) => ({ name: Object.keys(FIGURES).find(name => FIGURES[name][0] === field), ...fact })) };
     },
-    /** What the check of an answer may rely on: points, measures, facts, headlines and the owner's own holding. */
-    async known(name, asked) {
-      const { rows, funds, inputs, weights: said } = await now(), of = idOf({ name, isin: '' }), id = of?.startsWith('FUND|') ? of : symbols.byIsin(of)?.key, row = rows.find(each => each.id === id), fund = row ? null : funds.find(each => each.id === id), own = row ?? fund; if (!own) return { known: false };
-      const x = inputs.get(id), item = portfolio.overview(null).holdings.filter(each => each.key === id), total = portfolio.overview(null).totals.value, facts = factRows().filter(fact => fact.of === (x?.isin ?? id)), told = x?.tone?.rows ?? [], heard = x?.announced?.rows ?? [];
+    /** What the check of an answer may rely on: points, measures, facts, headlines and the owner's own holding. With `cited`, as they were saved with that version. */
+    async known(name, asked, cited = null) {
+      const latest = await now(), past = cited && cited !== current.run ? savedRun(cited) : null, { rows, funds, inputs, weights: said } = past ?? latest, of = idOf({ name, isin: '' }), id = of?.startsWith('FUND|') ? of : symbols.byIsin(of)?.key, row = rows.find(each => each.id === id), fund = row ? null : funds.find(each => each.id === id), own = row ?? fund; if (!own) return { known: false };
+      const x = inputs.get(id), item = past ? [] : portfolio.overview(null).holdings.filter(each => each.key === id), total = portfolio.overview(null).totals.value, facts = factRows().filter(fact => fact.of === (x?.isin ?? id)), told = x?.tone?.rows ?? [], heard = x?.announced?.rows ?? [];
       const selected = ends(rows, new Set(rows.filter(r => r.held).map(r => r.id)), said);
       const accepted = new Set([...Object.values(x?.facts ?? {}), ...(x?.web ?? [])].map(f => f.id));
-      const evidence = facts.filter(f => accepted.has(f.id));
-      const info = store.doc('rankRun', current.run);
+      const evidence = past ? evidenceOf(x) : facts.filter(f => accepted.has(f.id));
+      const info = past ?? store.doc('rankRun', current.run);
       return { known: true, key: id, symbol: own.symbol, fund: Boolean(fund), ranked: own.ranked, held: own.held, place: own.place ?? null,
-        reasons: [...own.good, ...own.bad], run: current.run, knownOn: info.known, asked, evidence, eligible: fund ? null : ['buy', 'sell'].find(side => selected[side].some(r => r.id === id)) ?? 'none',
+        reasons: [...own.good, ...own.bad], run: info.run, knownOn: info.known, asked, evidence, eligible: fund ? null : ['buy', 'sell'].find(side => selected[side].some(r => r.id === id)) ?? 'none',
         stored: row ? row.stored : null, total: own.total, webs: row ? [row.web] : [], sell: said.sell,
         ids: new Set([...accepted, ...told.map(story => story.id), ...heard.map(each => each.id).filter(Boolean)]),
         points: [own.total, own.data, ...Object.values(own.parts ?? {}), ...evidence.map(fact => HAPPENINGS[factName(fact.field)]).filter(Number.isFinite)],

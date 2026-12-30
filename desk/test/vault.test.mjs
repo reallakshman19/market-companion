@@ -50,6 +50,15 @@ test('two devices: entries, changes and removals meet, also after both were offl
   const { id } = a.app.store.get('SELECT id FROM trades WHERE qty=5'); await a.ask('/trades/remove', { ids: [id] }); await a.sync(); await b.sync(); assert.equal(b.book().length, 3);
   const lines = google.tab('Book').length; for (let turn = 0; turn < 3; turn += 1) { await a.sync(); await b.sync(true); } assert.equal(google.tab('Book').length, lines, 'nothing is written when nothing changed');
 });
+test('shares that came for a price of 0 are told once, and every device has them', async t => {
+  const google = madeUpGoogle(), a = await desk(t, google), b = await desk(t, google), p = phone(google); await p.book.ready;
+  await a.trade('buy', 10, 100); await a.trade('buy', 5, 0, { note: 'gift' }); await a.sync(); const lines = google.tab('Book').length; assert.equal(lines, 3);
+  for (let turn = 0; turn < 4; turn += 1) { await a.sync(); await b.sync(true); await p.sync(); } assert.equal(google.tab('Book').length, lines, 'no new rows for what is there');
+  const both = made => made.book().map(row => [row.qty, row.price]).sort((x, y) => x[0] - y[0]); assert.deepEqual(both(a), [[5, 0], [10, 100]]); assert.deepEqual(both(b), both(a)); assert.deepEqual(p.qty(), [5, 10]); assert.equal((await b.ask('/vault')).review?.length ?? 0, 0);
+  // A price that is missing is still no trade, and an instalment of 0 is none either. The rows the old fault added name the first one, so they count as one trade.
+  const row = { id: 'B-1', made: '2026-12-26T10:00:00.000Z', by: 'pc', replaces: '', ...fromTrade({ day: 20261201, kind: 'buy', asset: 'share', key: INFY, name: 'INFY', qty: 5, price: 0 }) }; assert.equal(toTrade(row).price, 0); assert.equal(toTrade({ ...row, act: 'sell' }).price, 0);
+  for (const broken of [{ price: '' }, { price: ' ' }, { price: null }, { price: 'free' }, { price: -1 }, { act: 'sip' }]) assert.equal(toTrade({ ...row, ...broken }), null, JSON.stringify(broken)); assert.equal(tradesOf([row, { ...row, id: 'B-2', made: '2026-12-26T10:01:00.000Z', replaces: 'B-1' }, { ...row, id: 'B-3', made: '2026-12-26T10:02:00.000Z', replaces: 'B-1' }]).length, 1);
+});
 test('an answer that got lost doubles nothing', async t => {
   const google = madeUpGoogle(), a = await desk(t, google); await a.sync(); await a.trade('buy', 10, 100);
   google.loseAnswers(1); await assert.rejects(a.sync()); await a.sync(); await a.sync(true); assert.equal(google.tab('Book').length, 2); assert.equal((await a.ask('/vault')).unsent, 0); assert.equal(a.book().length, 1);
