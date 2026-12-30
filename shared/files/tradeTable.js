@@ -11,9 +11,9 @@ export const COLUMNS = Object.freeze({
   kind: ['kind', 'trade type', 'transaction type', 'buy sell', 'side', 'type', 'action', 'transaction', 'description'],
   key: ['key'], isin: ['isin', 'isin code', 'isin no'], code: ['scheme code', 'scrip code', 'security code', 'amfi code'],
   symbol: ['symbol', 'trading symbol', 'tradingsymbol', 'scrip', 'stock symbol', 'scheme name', 'scheme', 'scrip name', 'stock name', 'fund name', 'fund', 'company', 'security', 'security name', 'instrument', 'name'],
-  qty: ['quantity', 'qty', 'units', 'shares', 'traded qty', 'filled quantity', 'no of shares', 'number'],
-  price: ['price', 'trade price', 'average price', 'avg price', 'avg trade price', 'nav', 'rate', 'price per unit', 'market rate'],
-  amount: ['amount', 'value', 'trade value', 'net amount', 'transaction amount', 'net total'], charges: ['charges', 'fee', 'fees', 'total charges', 'brokerage', 'stamp duty'],
+  qty: ['quantity', 'qty', 'units', 'shares', 'traded qty', 'quantity traded', 'filled quantity', 'no of shares', 'number'],
+  price: ['price', 'trade price', 'trade price wght avg price', 'average price', 'avg price', 'avg trade price', 'nav', 'rate', 'price per unit', 'market rate'],
+  reported: ['signed net', 'signed settlement', 'signed cash'], amount: ['amount', 'value', 'trade value', 'net amount', 'transaction amount', 'net total'], charges: ['charges', 'fee', 'fees', 'total charges', 'brokerage', 'stamp duty'],
   expiry: ['expiry date', 'expiry', 'contract expiry'], trade: ['trade id', 'trade no', 'trade number'],
   exchange: ['exchange', 'exch'], segment: ['segment', 'instrument type'], bought: ['bought'], account: ['account', 'portfolio'], note: ['note', 'notes', 'remarks'],
 });
@@ -72,7 +72,7 @@ export function readKind(text) {
   return /charge|fee|brokerage|tax/.test(word) ? 'charge' : null;
 }
 /** CSV rows with the chosen columns: { row, said, … } or { row, why } when a line can't be used. */
-export function csvRows({ headers, table }, { map, order = 'DMY', account = 'Main', charges = 'none' }) {
+export function csvRows({ headers, table }, { map, order = 'DMY', account = 'Main', charges = 'unknown' }) {
   for (const field of NEEDED) if (!Number.isInteger(map[field]) || !headers[map[field]]) refuse('Choose the columns for the date, buy or sell, and quantity');
   if (!['price', 'amount'].some(field => Number.isInteger(map[field]))) refuse('Choose the column with the price or the amount');
   if (!['key', 'isin', 'code', 'symbol'].some(field => Number.isInteger(map[field]))) refuse('Choose the column with the symbol, fund name or ISIN');
@@ -89,16 +89,17 @@ export function csvRows({ headers, table }, { map, order = 'DMY', account = 'Mai
     if (!qty) return { row, why: 'has no quantity' };
     if (price === null && !['split', 'bonus', 'hold'].includes(kind)) return { row, why: 'has no price' };
     const fee = readNumber(get('charges'));
-    return { row, ...(kind === 'hold' ? { bought: get('bought') } : {}), account: get('account').slice(0, 40) || account, day, kind: kind === 'buy' && number < 0 ? 'sell' : kind, qty, price: price === null ? null : Math.abs(price), charges: fee === null ? (charges === 'none' ? 0 : null) : Math.abs(fee), note: get('note').slice(0, 280), said: money ? null : { key: get('key'), isin: get('isin').toUpperCase(), code: get('code'), symbol: get('symbol'), exchange: get('exchange').toUpperCase() } };
+    return { row, reported: readNumber(get('reported')), ...(kind === 'hold' ? { bought: get('bought') } : {}), account: get('account').slice(0, 40) || account, day, kind: kind === 'buy' && number < 0 ? 'sell' : kind, qty, price: price === null ? null : Math.abs(price), charges: fee === null ? (charges === 'none' ? 0 : null) : Math.abs(fee), note: get('note').slice(0, 280), said: money ? null : { key: get('key'), isin: get('isin').toUpperCase(), code: get('code'), symbol: get('symbol'), exchange: get('exchange').toUpperCase() } };
   });
 }
 /** Many small fills of one order become one row at their average price. Returns and tax stay the same. */
 export function joinFills(rows) {
   const out = [], open = new Map();
   for (const row of rows) {
+    for (const side of ['buy', 'sell']) if (row.kind !== side) open.delete([row.account, row.day, side, row.key].join('\n'));
     if (!['buy', 'sell'].includes(row.kind)) { out.push(row); continue; }
     const id = [row.account, row.day, row.kind, row.key].join('\n'), held = open.get(id);
-    if (!held) { const copy = { ...row, fills: 1 }; open.set(id, copy); out.push(copy); continue; }
+    if (!held || (held.charges == null) !== (row.charges == null)) { const copy = { ...row, fills: 1 }; open.set(id, copy); out.push(copy); continue; }
     const qty = held.qty + row.qty; held.price = (held.qty * held.price + row.qty * row.price) / qty; held.qty = qty; held.charges = held.charges === null || row.charges === null ? null : held.charges + row.charges; held.fills += 1;
   }
   return out;

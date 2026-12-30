@@ -1,0 +1,8 @@
+.companion .comp-columns {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:0 1.5rem}
+.companion details {border-top:1px solid #8598a63d;padding:.55rem 0}
+.companion summary {cursor:pointer;font-weight:600}
+.companion .comp-line {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.25rem .7rem;overflow-wrap:anywhere;padding:.48rem 0;border-bottom:1px solid #8598a621;font-variant-numeric:tabular-nums}
+.companion .comp-line small,.companion meter {width:100%}
+.companion meter {height:.6rem;accent-color:#20968d}
+.companion .mb-short {max-height:19rem;overflow:auto}
+.companion select {max-width:100%}

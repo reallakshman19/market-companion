@@ -2,13 +2,16 @@
  * Market_Vault on this PC: signs in to Google, keeps the log of the book, and brings log and sheet together.
  * The key to Google stays in the private folder. It goes to Google and nowhere else.
  */
+import { localAliases, crossingEdits } from './reconnect.mjs';
+import { missingProjections } from './restore.mjs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
-import { newId, rulesFor } from '../../shared/vault/format.js';
+import { checkHeadings, fromCells, newId, rulesFor } from '../../shared/vault/format.js';
 import { createGoogle, SCOPE } from '../../shared/vault/google.js';
 import { aboutRoot, doubles, fromAbout, fromTrade, lastWords, newRow, sayingOf, toAbout, toTrade, waitingIn, withoutNumbers } from '../../shared/vault/log.js';
 import { readInboxRow, twinOf } from '../../shared/vault/inbox.js';
+import { reconcile } from '../../shared/vault/reconcile.js';
 import { createSync } from '../../shared/vault/sync.js';
 import { API, HOST } from './config.mjs';
 import { readPrivate, writePrivate } from './auth.mjs';
@@ -63,17 +66,37 @@ export function createGoogleKey({ folder, port, now = Date.now, fetchImpl = fetc
   return self;
 }
 
-export function createVault({ store, clock, symbols, key, portfolio, live, docId, ranking = () => null, answers = () => null, fetchImpl = fetch, log: say = () => {} }) {
-  const google = createGoogle({ token: key.token, fetchImpl });
+export function createDeskLog(store) {
   // ---- this PC's copy of the log ----
   const parse = row => ({ ...JSON.parse(row.json), sent: Boolean(row.sent) }), all = () => store.all('SELECT json,sent FROM book_log').map(parse);
-  const log = {
+  return {
     all, unsent: () => store.all('SELECT json,sent FROM book_log WHERE sent=0 ORDER BY made,id').map(parse).map(({ sent: _, ...row }) => row),
     add(rows, sent) { store.together(() => { for (const { sent: _, ...row } of rows) store.run('INSERT OR IGNORE INTO book_log (id,made,json,sent) VALUES (?,?,?,?)', row.id, row.made, JSON.stringify(row), sent ? 1 : 0); }); },
-    sent(ids) { store.together(() => { for (const id of ids) store.run('UPDATE book_log SET sent=1 WHERE id=? AND sent=0', id); }); },
+    // Desktop applies incoming receipts and their ledger projection in one SQLite transaction.
+    receive(rows, project) {
+      store.together(() => {
+        for (const edit of crossingEdits(this.unsent(), rows)) store.putDoc('crossingEdit', edit.incoming, edit);
+        this.add(rows, true);
+        if (project(rows)?.then) throw new Error('Desktop receipt projection must finish in the same transaction');
+      });
+    },
+    sent(ids, match) {
+      store.together(() => {
+        for (const id of ids) store.run('UPDATE book_log SET sent=1 WHERE id=? AND sent=0', id);
+        // Keep proof of a prior write even when the next append is interrupted again.
+        for (const id of match?.found ?? []) store.putDoc('bookReadback', id, {
+          receipt: id, at: match.started, retries: match.retries,
+        });
+      });
+    },
     resend: () => store.run('UPDATE book_log SET sent=0'),
     state: () => store.doc('vault', 'state') ?? {}, setState(patch) { const { savedAt: _, ...old } = store.doc('vault', 'state') ?? {}; store.putDoc('vault', 'state', { ...old, ...patch }); },
   };
+}
+
+export function createVault({ store, clock, symbols, key, portfolio, live, docId, ranking = () => null, answers = () => null, fetchImpl = fetch, log: say = () => {} }) {
+  const google = createGoogle({ token: key.token, fetchImpl });
+  const log = createDeskLog(store), { all } = log;
   const plainOf = row => { const trade = toTrade(row); return trade ? sayingOf(fromTrade(trade)) : null; }, aboutSaying = row => { const about = toAbout(row); return about ? sayingOf(fromAbout(about)) : null; };
   let taking = false;
   /** Whatever changed in the book since the last time becomes new rows of the log, however it was changed. */
@@ -91,14 +114,20 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
       }
       const holdings = new Set();
       for (const { id: _, savedAt: __, ...about } of store.docs('holding')) { if (!about.key) continue; const root = aboutRoot(about.key), before = last.get(root), saying = fromAbout(about); holdings.add(root); if (!before || aboutSaying(before) !== sayingOf(saying)) row(saying, before, root); }
-      for (const [root, before] of last) { if (root.startsWith('about ') ? before.act === 'about' && !holdings.has(root) : toTrade(before) && !seen.has(root)) row({ act: 'remove', name: before.name, code: before.code }, before, root); }
+      for (const intent of store.docs('pendingRemoval')) {
+        const root = intent.id, before = last.get(root);
+        if (before?.id === intent.receipt && !holdings.has(root) && !seen.has(root)) {
+          row({ act: 'remove', name: before.name, code: before.code }, before, root);
+        }
+        store.dropDoc('pendingRemoval', root);
+      }
       log.add(fresh, false);
     });
     return fresh.length;
   }
   /** Rows from the sheet change the book here. */
-  function take(rows) {
-    const every = all(), last = lastWords(every), twice = doubles(every), roots = new Set([...rows.map(row => row.replaces || row.id), ...twice]); let left = 0; taking = true;
+  function take(rows, restoring = false) {
+    const every = all(), last = lastWords(every), twice = doubles(every), roots = new Set([...rows.map(row => row.replaces || row.id), ...(restoring ? [] : twice)]); let left = 0; taking = true;
     // Trades that only this PC knows so far. When the sheet has the same one, after an old backup came back for example, they are one trade.
     const own = new Map(); for (const row of log.unsent()) if (!row.replaces && toTrade(row)) { const words = sayingOf({ ...fromTrade(toTrade(row)), proof: '', note: '' }); own.set(words, [...(own.get(words) ?? []), row.id]); }
     try {
@@ -109,7 +138,7 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
           if (row.act === 'remove' || twice.has(root)) { store.run('DELETE FROM trades WHERE uid=?', root); continue; }
           const trade = toTrade(row, root); if (!trade) { if (row.act !== 'leave') left += 1; continue; }
           let old = store.get('SELECT id,note FROM trades WHERE uid=?', root);
-          if (!old) { const twin = own.get(sayingOf({ ...fromTrade(trade), proof: '', note: '' }))?.shift(); if (twin && store.run('UPDATE trades SET uid=? WHERE uid=?', root, twin).changes) { store.run('DELETE FROM book_log WHERE id=? AND sent=0', twin); old = store.get('SELECT id,note FROM trades WHERE uid=?', root); } }
+          if (!old && !restoring) { const twin = own.get(sayingOf({ ...fromTrade(trade), proof: '', note: '' }))?.shift(); if (twin && store.run('UPDATE trades SET uid=? WHERE uid=?', root, twin).changes) { store.run('DELETE FROM book_log WHERE id=? AND sent=0', twin); old = store.get('SELECT id,note FROM trades WHERE uid=?', root); } }
           const note = old && withoutNumbers(old.note) === trade.note ? old.note : trade.note, values = [trade.account, trade.day, trade.kind, trade.asset, trade.key, trade.name, trade.qty, trade.price, trade.charges, note, trade.seq, trade.bought, trade.terms ? JSON.stringify(trade.terms) : null, trade.proof];
           if (old) store.run('UPDATE trades SET account=?,day=?,kind=?,asset=?,key=?,name=?,qty=?,price=?,charges=?,note=?,seq=?,bought=?,terms=?,proof=? WHERE id=?', ...values, old.id);
           else store.run('INSERT INTO trades (account,day,kind,asset,key,name,qty,price,charges,note,seq,bought,terms,proof,uid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ...values, root);
@@ -120,7 +149,23 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
     if (left) say(`${left} rows of the sheet can't be read`);
     live.tell('vault', {});
   }
-  const sync = createSync({ log, google, onRows: take, now: clock.now });
+  function bookExchange(transport) {
+    return createSync({ log, google: transport, onRows: take, now: clock.now,
+      reconcileLocal(remote, held) {
+        if (!log.unsent().some(row => row.by === "pc" && row.replaces)) return 0;
+        const aliases = localAliases(all(), remote, held, symbol =>
+          symbols.bySymbol(symbol) ?? store.get("SELECT key,symbol FROM instruments WHERE symbol=? AND key LIKE 'NSE_EQ|%' LIMIT 1", symbol));
+        if (aliases.length) store.together(() => {
+          for (const row of aliases) {
+            store.putDoc('localAlias', row.id, { receipt: row });
+            store.run('DELETE FROM book_log WHERE id=? AND sent=0', row.id);
+          }
+          take(aliases, true);
+        });
+        return aliases.length;
+      } });
+  }
+  const sync = bookExchange(google);
 
   // ---- the tabs that only the app fills ----
   function portfolioRows() {
@@ -133,11 +178,14 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
   let shown = '', shownAt = 0, rulesOf = '', ranked = '';
   /** Facts come in, own ones go out, and the ranking goes into its tab when it has changed. */
   async function showRanking(id) {
-    const own = ranking(); if (!own) return; const facts = await sync.facts(), mine = own.unsent(), there = new Set((facts ?? []).map(row => String(row.id))), out = mine.filter(row => !there.has(row.id));
-    if (out.length) await google.append(id, 'facts', out); own.sent(mine.map(row => row.id)); if (facts) own.takeFacts([...facts, ...out]);
+    const own = ranking(); if (!own) return; const cells = await google.read(id, 'facts'), headings = checkHeadings('facts', cells[0]);
+    const facts = fromCells('facts', cells, { needs: ['name', 'field'] }), mine = own.unsent(), there = new Set((facts ?? []).map(row => String(row.id))), out = mine.filter(row => !there.has(row.id));
+    if (out.length) await google.append(id, 'facts', out, headings); own.sent(mine.map(row => row.id)); if (facts) own.takeFacts([...facts, ...out]);
     const rows = own.sheetRows(), text = id + JSON.stringify(rows); if (rows && text !== ranked) { await google.replace(id, 'ranking', rows); ranked = text; }
-    const kept = answers(), told = kept && await sync.answers(); if (!told) return;
-    const have = new Set(told.map(row => String(row.id))), fresh = kept.unsent(); if (fresh.some(row => !have.has(row.id))) await google.append(id, 'answers', fresh.filter(row => !have.has(row.id))); kept.sent(fresh.map(row => row.id)); await kept.take([...told, ...fresh.filter(row => !have.has(row.id))], { whole: true });
+    const kept = answers(); if (!kept) return;
+    const responses = await google.read(id, 'answers'), columns = checkHeadings('answers', responses[0]);
+    const told = fromCells('answers', responses, { needs: ['name', 'side'] });
+    const have = new Set(told.map(row => String(row.id))), fresh = kept.unsent(); if (fresh.some(row => !have.has(row.id))) await google.append(id, 'answers', fresh.filter(row => !have.has(row.id)), columns); kept.sent(fresh.map(row => row.id)); await kept.take([...told, ...fresh.filter(row => !have.has(row.id))], { whole: true });
   }
   async function show(id) {
     const rows = portfolioRows(), text = JSON.stringify(rows.map(({ day: _, ...row }) => row)); if (id + text === shown || (clock.now() - shownAt < 5 * 60_000 && shown.startsWith(id) && JSON.parse(shown.slice(id.length)).length === rows.length)) return;
@@ -186,13 +234,13 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
   let timer = null, soon = null;
   const quietly = options => run(options).catch(error => say('Market_Vault: ' + key.hide(error.message)));
   return {
-    /** Once a minute, and once a day every line of the sheet. A change here goes out after a few seconds. */
+    /** Read the Book once a minute. Periodically verify the canonical Drive file. A change here goes out after a few seconds. */
     start() { const turn = () => quietly({ whole: clock.now() - (log.state().wholeAt ?? 0) > 20 * 3_600_000 }); timer = setInterval(turn, 60_000); timer.unref?.(); turn(); },
     end() { clearInterval(timer); clearTimeout(soon); },
     changed() { if (record() && timer && key.status().ready) { clearTimeout(soon); soon = setTimeout(quietly, 3_000); soon.unref?.(); } },
     /** Something for the sheet has changed that isn't part of the book. */
     nudge() { if (timer && key.status().ready) { clearTimeout(soon); soon = setTimeout(quietly, 3_000); soon.unref?.(); } },
-    record, run, look: async () => ({ rows: (await Promise.all(waiting().map(row => look(row)))).map(hideTrade) }), check: async (id, change) => hideTrade(await look(waiting().find(row => row.id === String(id)) ?? refuse('That row is no longer waiting', 404), change)),
+    record, run, bookExchange, look: async () => ({ rows: (await Promise.all(waiting().map(row => look(row)))).map(hideTrade) }), check: async (id, change) => hideTrade(await look(waiting().find(row => row.id === String(id)) ?? refuse('That row is no longer waiting', 404), change)),
     receive,
     async decide({ add = [], leave = [], costs = [], changes = {} }) {
       const rows = waiting(), wanted = rows.filter(row => add.includes(row.id)), seen = await Promise.all(wanted.map(row => look(row, changes[row.id]))), good = seen.filter(row => row.state === 'ok' || (row.state === 'here' && changes[row.id]?.again)), here = seen.filter(row => row.state === 'here' && !good.includes(row)).map(row => row.id), out = [...rows.filter(row => leave.includes(row.id)).map(row => row.id), ...here];
@@ -207,8 +255,35 @@ export function createVault({ store, clock, symbols, key, portfolio, live, docId
     },
     waiting: () => waiting().length,
     signedIn: () => { live.tell('vault', {}); quietly({ whole: true }); },
-    putBack: async () => { const count = await sync.putBack(); live.tell('vault', {}); return { count }; },
-    status() { const state = log.state(); return { ...key.status(), back: key.back(), links: LINKS, sheet: state.sheet ? `https://docs.google.com/spreadsheets/d/${state.sheet}/edit` : null, at: state.at ?? null, error: state.error ?? null, altered: state.altered?.length ?? 0, gone: state.gone?.length ?? 0, unsent: store.get('SELECT COUNT(*) AS count FROM book_log WHERE sent=0').count, inbox: waiting().length, rows: store.get('SELECT COUNT(*) AS count FROM book_log').count }; },
+    receipts() {
+      const rows = all(), state = log.state();
+      const summary = reconcile(rows, state);
+      const byId = new Map(summary.items.map(i => [i.id, i.local]));
+      const active = lastWords(rows);
+      const crossings = store.docs('crossingEdit').map(e => ({
+        id: e.id, local: byId.get(e.local), incoming: byId.get(e.incoming), active: active.get(e.root)?.id,
+        reviewed: Boolean(e.reviewed),
+      }));
+      const readbacks = store.docs('bookReadback').filter(r => byId.has(r.receipt)).map(r =>
+        [r.receipt, byId.get(r.receipt)?.name, r.at, r.retries]);
+      return { ...summary, crossings, readbacks, archivedAliases: store.get("SELECT count(*) AS n FROM docs WHERE kind='localAlias'").n, missing: missingProjections(store, rows, state) };
+    },
+    reviewEdit(id) {
+      const edit = typeof id === 'string' && store.doc('crossingEdit', id);
+      if (!edit) refuse('Refresh the receipt list');
+      store.putDoc('crossingEdit', id, { ...edit, reviewed: true });
+      return { reviewed: true };
+    },
+    restoreLocal(receipt) {
+      const rows = all(), state = log.state();
+      const item = missingProjections(store, rows, state).find(r => r.id === receipt);
+      if (!item) refuse('Receipt changed or already restored. Refresh the preview.');
+      const source = rows.find(r => r.id === receipt);
+      take([source], true);
+      return { restored: item.name };
+    },
+    putBack: async receipt => { const count = await sync.putBack(receipt); live.tell('vault', {}); return { count }; },
+    status() { const state = log.state(); return { ...key.status(), back: key.back(), links: LINKS, sheet: state.sheet ? `https://docs.google.com/spreadsheets/d/${state.sheet}/edit` : null, at: state.at ?? null, error: state.error ?? null, review: [...new Set((state.review ?? []).map(r => r.id))], altered: state.altered?.length ?? 0, gone: state.gone?.length ?? 0, unsent: store.get('SELECT COUNT(*) AS count FROM book_log WHERE sent=0').count, inbox: waiting().length, rows: store.get('SELECT COUNT(*) AS count FROM book_log').count }; },
     /** The sheet stays in the Drive. This PC only stops using it. */
     async stop() { await key.remove(); live.tell('vault', {}); },
   };

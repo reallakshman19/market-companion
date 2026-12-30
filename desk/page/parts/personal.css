@@ -1,0 +1,26 @@
+.mc-personal {padding:1rem;margin-bottom:.85rem;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.mc-personal header,.mc-personal .mb-tools {display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.45rem 0}
+.mc-personal header h2 {margin:0 auto 0 0}
+.mc-personal .mc-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:.55rem;margin-top:1rem}
+.mc-personal .mc-cards button {text-align:left;white-space:normal;height:auto;padding:.9rem;display:grid;gap:.5rem;border-top:3px solid #329c92}
+.mc-personal strong {font-size:18px}
+.mc-personal small,.mc-personal header span {color:var(--text-secondary)}
+.mc-personal .mc-scroll {overflow:auto;max-height:380px}
+.mc-personal table {width:100%;border-collapse:collapse}
+.mc-personal :is(th,td) {padding:.45rem;text-align:left;white-space:nowrap;border-bottom:1px solid #8399ac45}
+.mc-personal td button {margin-right:.25rem}
+.mc-personal article,.mc-personal form {border-top:1px solid #8399ac45;padding:.75rem 0;line-height:1.6}
+.mc-personal textarea {width:100%;display:block;margin:.4rem 0;box-sizing:border-box}
+.mc-personal form>label {display:block;margin:.65rem 0}
+.mc-personal :is(input,select){max-width:100%}
+.ms.mb .mc-personal p {margin:.55rem 0;line-height:1.45}
+.ms.mb .mc-personal .mc-notice {padding:.5rem .8rem;border-left:3px solid #cb9643;background:color-mix(in srgb,#cb9643 9%,transparent)}
+.mc-personal .mc-up {color:var(--ms-up,#209b76)}
+.mc-personal .mc-down {color:var(--ms-down,#e8746b)}
+.ms.mb .mc-personal .mc-cards button {justify-items:start;align-content:start}
+.mc-personal .mc-scroll th {position:sticky;top:0;background:var(--bg-secondary);z-index:1}
+.ms.mb .mc-personal .study-scroll table {font-size:14px}
+.ms.mb .mc-personal .research-lab {min-width:0;max-width:100%;overflow-wrap:anywhere;contain:inline-size}
+.ms.mb .mc-personal .research-lab input {max-width:100%;min-width:0;box-sizing:border-box}
+.ms.mb .mc-personal .research-lab label {flex-wrap:wrap;min-width:0}
+.ms.mb .mc-personal .research-lab .study-scroll {overflow:auto;max-width:100%;max-height:20rem;margin:.75rem 0}

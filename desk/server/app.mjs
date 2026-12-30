@@ -389,7 +389,7 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
     backups: () => (fs.existsSync(paths.backups) ? fs.readdirSync(paths.backups).filter(name => /^market-b-[\w-]+\.sqlite$/.test(name)).map(name => ({ name, bytes: fs.statSync(path.join(paths.backups, name)).size, t: fs.statSync(path.join(paths.backups, name)).mtimeMs })).sort((a, b) => b.t - a.t) : []),
     restore(name) {
       if (!app.backups().some(item => item.name === name)) throw Object.assign(new Error('That backup no longer exists'), { status: 404 });
-      store.restore(path.join(paths.backups, name));
+      store.restore(path.join(paths.backups, name)); ranking.invalidate();
       loadHolidays(); symbols.load(); history.forgetAll(); companies.reload(); fundBook.forget(); keepLists(); portfolio.changed(); alerts.load(); newsRow = lastNews();
     },
   };

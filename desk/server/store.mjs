@@ -162,6 +162,13 @@ export function createStore(file, { now = Date.now } = {}) {
         if (check.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw new Error('That backup is damaged');
         const version = check.prepare('PRAGMA user_version').get().user_version;
         if (!version || version > SCHEMA) throw new Error('That file is not a Market_Desk backup this version can read');
+        // A SQLite integrity check alone also passes unrelated application files.
+        const tables = new Set(check.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name));
+        if (!['docs', 'trades', 'candles_day', 'jobs'].every(name => tables.has(name))) {
+          throw new Error('This file is missing Market_Desk tables. The current database is unchanged.');
+        }
+        check.prepare('SELECT kind,id,json,t FROM docs LIMIT 0').all();
+        check.prepare('SELECT id,account,day,kind,asset,key,qty,price FROM trades LIMIT 0').all();
       } finally { check.close(); }
       // Both copies are complete before anything is closed, so a full disk changes nothing.
       const before = file + '.before-restore', next = file + '.next';

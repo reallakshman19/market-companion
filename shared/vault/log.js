@@ -6,6 +6,7 @@
  * A log row is { id, made, by, act, kind, name, qty, price, charges, day, bought, account, note, proof, replaces, code, terms, order }.
  * `act` is a kind of the ledger, or: remove, about (how something is grouped, and what it is worth), leave (an inbox row that is not wanted).
  */
+import { validDay } from '../rank/facts.js';
 import { KINDS } from './../book/ledger.js';
 
 const FIELDS = ['act', 'kind', 'name', 'qty', 'price', 'charges', 'day', 'bought', 'account', 'note', 'proof', 'code', 'terms', 'order'];
@@ -20,11 +21,20 @@ export function doubles(rows) {
 }
 /** The last word on every row: Map from the first id to the row that counts now. */
 export function lastWords(rows) {
-  const last = new Map();
-  for (const row of rows) { const root = rootOf(row), held = last.get(root); if (!held || later(row, held)) last.set(root, row); }
+  const last = new Map(), conflicts = conflictingIds(rows);
+  for (const row of rows) { if (conflicts.has(row.id)) continue; const root = rootOf(row), held = last.get(root); if (!held || later(row, held)) last.set(root, row); }
   return last;
 }
-const number = value => (value === '' || value === null || value === undefined ? null : Number(value));
+export function conflictingIds(rows) {
+  const seen = new Map(), bad = new Set();
+  for (const row of rows) {
+    const key = JSON.stringify([row.made, row.replaces || '', sayingOf(row)]);
+    if (seen.has(row.id) && seen.get(row.id) !== key) bad.add(row.id);
+    seen.set(row.id, key);
+  }
+  return bad;
+}
+const number = value => (value === null || value === undefined || (typeof value === 'string' && !value.trim()) ? null : Number(value));
 const dayText = day => String(day).replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3'), dayNumber = text => Number(String(text).slice(0, 10).replaceAll('-', ''));
 /** What a row says, without its number and its time. Two rows that say the same are equal here. */
 export const sayingOf = row => JSON.stringify(FIELDS.map(field => { const value = row[field]; return value === null || value === undefined ? '' : typeof value === 'number' ? Number(value.toPrecision(12)) : value; }));
@@ -38,6 +48,8 @@ export function toTrade(row, id = rootOf(row)) {
   if (!Object.hasOwn(KINDS, row.act)) return null;
   const qty = number(row.qty), price = number(row.price), charges = number(row.charges), day = dayNumber(row.day); let terms = null;
   try { terms = row.terms ? JSON.parse(row.terms) : null; } catch { return null; }
+  // Bonus shares and gifts are bought for 0, as the book allows. A price that is missing is something else, and so is an instalment of 0.
+  if (!validDay(row.day) || !Number.isFinite(qty) || (['buy', 'sell'].includes(row.act) && !(price !== null && price >= 0)) || (row.act === 'sip' && !(price > 0))) return null;
   if (!(day >= 19_000_101 && day < 21_000_101) || !(qty > 0) || ![price, charges].every(value => value === null || (Number.isFinite(value) && value >= 0)) || !/^[A-Z_]+\|./.test(row.code)) return null;
   return { uid: id, account: String(row.account || 'Main').slice(0, 40), day, kind: row.act, asset: String(row.kind || 'other'), key: String(row.code), name: String(row.name || row.code), qty, price, charges, note: String(row.note ?? ''), bought: String(row.bought ?? ''), terms, seq: number(row.order) ?? 0, proof: String(row.proof ?? '') };
 }

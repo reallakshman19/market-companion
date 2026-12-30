@@ -1,3 +1,7 @@
+import { BrokerPreview } from './ReviewFiles.jsx';
+import { EvidenceReview, PublicReview } from './Evidence.jsx';
+import { StatementCheck } from './Review.jsx';
+import { Grid } from './Continuity.jsx';
 import React, { useState } from 'react';
 import { reload, reloadAll, send } from '../client.js';
 import { useMarketB } from '../context.js';
@@ -10,7 +14,7 @@ import { offerOwn } from './ownRows.js';
 import { TRADE_KINDS } from './TradeForm.jsx';
 
 const WHAT = { account: 'an account from Settings > Market records', workspace: 'the full backup from Settings > Market records', lists: 'the lists from Settings > Market records', csv: 'a table of trades', statement: 'a mutual fund statement', note: 'a contract note' };
-const FIELDS = [['day', 'Date'], ['kind', 'Buy or sell'], ['symbol', 'Symbol or fund name'], ['isin', 'ISIN'], ['code', 'Scheme or BSE code'], ['exchange', 'Exchange'], ['qty', 'Quantity'], ['price', 'Price'], ['amount', 'Amount'], ['charges', 'Charges'], ['account', 'Account'], ['segment', 'Segment'], ['note', 'Note']];
+const FIELDS = [['day', 'Date'], ['kind', 'Buy or sell'], ['symbol', 'Symbol or fund name'], ['isin', 'ISIN'], ['code', 'Scheme or BSE code'], ['exchange', 'Exchange'], ['qty', 'Quantity'], ['price', 'Price'], ['amount', 'Amount'], ['reported', 'Signed settlement'], ['charges', 'Charges'], ['account', 'Account'], ['segment', 'Segment'], ['note', 'Note']];
 const plural = (count, one, many = one + 's') => `${formatNumber(count, 0)} ${count === 1 ? one : many}`;
 const COLUMNS = [
   { id: 'day', label: 'Date', kind: 'day', get: row => row.day, render: row => formatDay(dayText(row.day)) }, { id: 'kind', label: 'What', kind: 'text', get: row => TRADE_KINDS[row.kind] }, { id: 'name', label: 'Holding', kind: 'text', get: row => (['charge', 'deposit', 'withdraw'].includes(row.kind) ? '' : row.unknown ? row.said : row.name), render: (row, value) => (row.unknown ? <span className="ms-warn">{value}, not found</span> : value) },
@@ -20,9 +24,9 @@ const COLUMNS = [
 
 /** Shows what a file holds before anything is kept. */
 export function ImportFile({ accounts, onClose }) {
-  const { notify, go } = useMarketB(), [seen, setSeen] = useState(null), [problem, setProblem] = useState(null), [busy, setBusy] = useState(false), [locked, setLocked] = useState(null), [options, setOptions] = useState({ account: accounts[0] ?? 'Main', join: true, charges: 'none' });
+  const { notify, go } = useMarketB(), [seen, setSeen] = useState(null), [problem, setProblem] = useState(null), [busy, setBusy] = useState(false), [locked, setLocked] = useState(null), [options, setOptions] = useState({ account: accounts[0] ?? 'Main', join: true, charges: 'unknown' });
   const work = (promise, then) => { setBusy(true); setProblem(null); promise.then(then, setProblem).finally(() => setBusy(false)); };
-  const openAs = (file, text, account = options.account) => { if (account !== options.account) setOptions({ ...options, account }); return send('/portfolio/open', { name: file.name, text, account }); };
+  const openAs = (file, text, account = options.account) => { if (account !== options.account) setOptions({ ...options, account }); return send('/portfolio/open', { name: file.name, text, account, charges: options.charges, join: options.join }); };
   /** A statement is opened here. Its password is used once and forgotten. */
   const statement = (file, password) => work(file.arrayBuffer().then(bytes => readStatement(bytes, password)).then(found => { if (found.demat) { offerOwn(found); onClose(); go({ tab: 'portfolio', sub: 'own' }); return null; } return openAs(file, JSON.stringify(found), found.broker && (accounts.includes(found.broker) || (accounts.length < 2 && options.account === 'Main' && !accounts.includes('Main'))) ? found.broker : undefined); }, error => { if (error.needsPassword) setLocked(file); throw error; }), result => { if (result) { setLocked(null); setSeen(result); } });
   const choose = event => { const file = event.target.files[0]; if (!file) return; setSeen(null); setLocked(null); if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') statement(file); else work((/\.xlsx?$/i.test(file.name) ? file.arrayBuffer().then(readXlsx).then(toCsv) : file.text()).then(text => openAs(file, text)), setSeen); };
@@ -31,6 +35,7 @@ export function ImportFile({ accounts, onClose }) {
   const lists = seen?.lists, extras = lists ? [[lists.stocks, 'stock'], [lists.funds, 'fund'], [lists.others, 'currency pair or coin', 'currency pairs and coins'], [lists.notes, 'note']].filter(([count]) => count).map(item => plural(...item)) : [], nothing = seen && !seen.fresh && !extras.length && !seen.contracts?.fresh;
   const accountField = <label>Account <input type="text" maxLength={40} defaultValue={options.account} onBlur={event => { if (event.target.value !== options.account) change({ account: event.target.value }); }} /></label>, about = seen?.statement;
   return <Dialog title="Import trades" wide onClose={onClose}>
+    <BrokerPreview /><EvidenceReview /><PublicReview />
     <p>Takes your broker&apos;s tradebook as Excel or CSV, the mutual fund statement of CAMS and KFintech, a contract note, or the monthly statement of NSDL or CDSL as PDF, and the files from Settings &gt; Market records. Nothing is kept until you say so.</p>
     <details><summary>How to get your trades from Zerodha</summary><ol className="mb-steps"><li>In Zerodha Console, open <strong>Reports &gt; Tradebook</strong>.</li><li>Choose the segment, for example <strong>Equity</strong>, or <strong>Futures &amp; Options</strong>, and at most 365 days. Get one file for each year since you started.</li><li>Download it as <strong>CSV</strong> or <strong>XLSX</strong>, and choose the files here one by one, the oldest first. Trades that are already here are skipped.</li></ol></details>
     <details><summary>How to get all your mutual funds in one file</summary><ol className="mb-steps"><li>Open <strong>camsonline.com</strong> and find the consolidated account statement of CAMS and KFintech.</li><li>Choose <strong>Detailed</strong>, a period that starts before your first purchase, and <strong>with zero balance folios</strong>.</li><li>Enter the email address your funds have, and choose a password for the file.</li><li>The PDF comes by email. Choose it here.</li></ol></details>
@@ -51,10 +56,18 @@ export function ImportFile({ accounts, onClose }) {
       {seen.contract && <><p>{plural(seen.contract.trades, 'trade')}{seen.contract.number && ` on note ${seen.contract.number}`}. {seen.contract.whole ? 'They add up to the obligation printed on it. ' : ''}{seen.contract.charges !== null ? `Costs of Rs ${formatNumber(seen.contract.charges, 2)} are shared out by value.` : 'Its costs could not be matched, so they are marked as not known.'}</p>
         {(seen.contract.whole === false || seen.contract.bad.length > 0) && <p className="ms-warn">The trades read here don&apos;t add up to the note. Compare them before you add them.{seen.contract.bad.length > 0 && ` Not read: ${seen.contract.bad.join('; ')}.`}</p>}{seen.contract.left > 0 && <p className="ms-note">{plural(seen.contract.left, 'futures or options trade')} left out.</p>}
         <div className="mb-tools">{accountField}<label><input type="checkbox" checked={options.join} onChange={event => change({ join: event.target.checked })} />Join the fills of one day</label></div></>}
+      {!!seen.similarAccounts?.length && <p className="ms-warn">Similar trades under {seen.similarAccounts.join(', ')}. Different accounts stay separate. Check the broker before adding.</p>}
       {seen.twins.length > 0 || options.again ? <label className="ms-switch"><input type="checkbox" checked={Boolean(options.again)} onChange={event => change({ again: event.target.checked })} />Also add trades that look the same as ones already here{seen.twins.length > 0 && ` under ${seen.twins.join(', ')}`}</label> : null}
       {seen.unknown.length > 0 && <p className="ms-warn">No source knows {seen.unknown.slice(0, 6).join(', ')}{seen.unknown.length > 6 ? ` and ${seen.unknown.length - 6} more` : ''}. {seen.unknown.length === 1 ? 'It comes in by name, and you can say later what it is.' : 'They come in by name, and you can say later what they are.'}</p>}
       {seen.short.length > 0 && <details open={seen.short.length < 4}><summary className="ms-warn">{plural(seen.short.length, 'sale has', 'sales have')} too few units before {seen.short.length === 1 ? 'it' : 'them'}. An earlier purchase, a bonus or a split is not in this file</summary><ul>{seen.short.map(text => <li key={text}>{text}</li>)}</ul></details>}
       {seen.left > 0 && <details><summary>{plural(seen.left, 'line')} left out</summary><ul>{seen.bad.map(row => <li key={row.row}>Line {row.row}: {row.why}</li>)}</ul></details>}
+      <StatementCheck rows={seen.checks} />
+      {!!seen.totals?.length && <details open><summary>Statement totals by account</summary>
+        <p>Signed rupees before booking. Missing fees leave the net open. Review short sales and excluded lines separately.</p>
+        <Grid headings={['Account', 'Entry', 'Status', 'Lines', 'Entries', 'Gross', 'Known fees', 'Missing fees', 'Net']}
+          rows={seen.totals.map(t => [t.account, t.kind, t.held ? 'Held' : 'New', t.lines, t.entries,
+            t.gross == null ? '—' : formatNumber(t.gross, 2), formatNumber(t.fees, 2), t.missing, t.net == null ? '—' : formatNumber(t.net, 2)])} />
+      </details>}
       {seen.rows.length > 0 ? <div className="mb-short"><Table label="What the file holds" file="import-preview" columns={COLUMNS} rows={seen.rows.map((row, index) => ({ ...row, id: undefined, holding: row.key, key: String(index) }))} toneOf={row => (row.unknown ? 'notice' : undefined)} /></div> : !extras.length && !seen.contracts && <Quiet>No trades in it.</Quiet>}
       {seen.count > seen.rows.length && <p className="ms-source">The first {seen.rows.length} of {seen.count}.</p>}
       <div className="mb-tools"><button type="button" disabled={busy || nothing} onClick={take}>{nothing ? 'Everything is here already' : seen.fresh || seen.contracts?.fresh ? `Add ${plural(seen.fresh + (seen.contracts?.fresh ?? 0), 'row')}` : 'Add these'}</button><button type="button" onClick={onClose}>Cancel</button></div>

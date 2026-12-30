@@ -1,4 +1,11 @@
+import { personalRoutes } from './personal.mjs';
+import { dropHolding } from './restore.mjs';
+import { statement, changedRanks, movementHistory } from './continuity.mjs';
+import { validDay as validResearchDate } from '../../shared/rank/facts.js';
+import { universe, watch, risk, journal } from './research.mjs';
 /** What the page can ask for. Everything is under /api/mb/v1 and needs the sign-in cookie. */
+import { marketDay, positions } from './companion.mjs';
+import { observations } from './observations.mjs';
 import { mineMatcher } from '../../web/data/news.js';
 import { pairView } from '../../web/data/rates.js';
 import { RANKS } from './fundBook.mjs';
@@ -88,7 +95,8 @@ export function createApi(app) {
     },
     'DELETE /docs/:kind/:id': ({ kind, id }) => {
       if (!DOC_KINDS.has(kind)) fail('There is no such thing', 404);
-      const gone = store.dropDoc(kind, idOf(id));
+      const gone = kind === 'holding' ? dropHolding(store, idOf(id)) : store.dropDoc(kind, idOf(id));
+      if (kind === 'holding') app.vault.changed();
       if (kind === 'list') { app.keepLists(); alerts.load(); }
       if (kind === 'plan') portfolio.changed();
       live.tell('doc', { kind, id });
@@ -174,7 +182,7 @@ export function createApi(app) {
     'POST /portfolio/missing': ({ body }) => (body.dismiss ? portfolio.dismiss(idsOf(body.ids)) : portfolio.takeSuggested(idsOf(body.ids))),
     'POST /portfolio/holding': ({ body }) => (body.is ? portfolio.rename(keysOf([body.key])[0], keysOf([body.is])[0]) : portfolio.setHolding({ ...body, key: keysOf([body.key])[0] })),
     'POST /portfolio/open': async ({ body }) => {
-      const complete = await app.knowNames(), seen = portfolio.open(String(body.name ?? ''), body.text, body.account);
+      const complete = await app.knowNames(), seen = portfolio.open(String(body.name ?? ''), body.text, body.account, body.charges, body.join);
       if (!complete && seen.unknown.length) fail('The lists of shares and funds have not arrived yet, so the names in this file can\'t be matched. Check the internet connection and choose the file again in a few minutes', 503);
       return seen;
     },
@@ -211,7 +219,7 @@ export function createApi(app) {
 
     'GET /data': () => ({
       sources: health.list(), limits: upstox.limits(), stream: live.status().stream, jobs: jobs.list(), backlog: { ...history.backlog(), ...history.totals() }, companies: companies.backlog(),
-      gaps: history.gaps(60), backups: app.backups(), size: store.size(), room: store.room(), home: app.paths.home, token: tokens.status(),
+      receipts: store.docs('jobReceipt').sort((a, b) => b.started - a.started), gaps: history.gaps(60), backups: app.backups(), size: store.size(), room: store.room(), home: app.paths.home, token: tokens.status(),
     }),
     'POST /jobs/:id/run': async ({ id }) => jobs.runNow(id),
     'POST /fill': async ({ body }) => { const key = keysOf([body.key])[0]; if (!isListed(key)) fail('That has no history to fetch'); await history.fillDays(key, { background: false }); return history.coverage(key); },
@@ -229,14 +237,46 @@ export function createApi(app) {
     'POST /vault/client': ({ body }) => { app.googleKey.save(body.client, body.secret); return app.vault.status(); },
     'POST /vault/signin': () => ({ address: app.googleKey.address() }),
     'POST /vault/sync': async ({ body }) => { const result = await app.vault.run({ whole: Boolean(body.whole) }); return { ...app.vault.status(), note: result.note }; },
-    'POST /vault/back': () => app.vault.putBack(),
+    'GET /vault/receipts': () => app.vault.receipts(),
+    'POST /vault/review-edit': ({ body }) => app.vault.reviewEdit(body?.id),
+    'POST /vault/restore-local': ({ body }) => app.vault.restoreLocal(body?.receipt),
+    'POST /vault/back': ({ body }) => app.vault.putBack(body?.receipt),
     'DELETE /vault': async () => { await app.vault.stop(); return app.vault.status(); },
     'GET /inbox': () => app.vault.look(),
     'POST /inbox/check': ({ body }) => app.vault.check(body.id, body.change ?? {}),
     'POST /inbox': ({ body }) => app.vault.decide({ add: (body.add ?? []).map(String), leave: (body.leave ?? []).map(String), costs: (body.costs ?? []).map(String), changes: body.changes ?? {} }),
+    'GET /research/changes': ({ query }) => changedRanks(store, idOf(query.get('before')), idOf(query.get('after'))),
+    'GET /research/movements': ({ query }) => {
+      const days = Number(query.get('days')), date = query.get('day');
+      if (!Number.isInteger(days) || days < 2 || days > 60 || (date && (!validResearchDate(date) || date < '1900-01-01'))) fail('Check date and choose 2–60 sessions');
+      return movementHistory(store, clock, idOf(query.get('list')), date, days);
+    },
+    'GET /research/statement': ({ query }) => {
+      const { result, trades } = portfolio.auditLots(accountOf(query));
+      return statement(trades, result);
+    },
+    'GET /research/peers': () => universe(store),
+    'GET /research/watch': ({ query }) => watch(store, clock, idOf(query.get('list')), query.get('day'), Number(query.get('threshold'))),
+    'GET /research/journal': ({ query }) => journal(store, clock, query.get('start'), String(query.get('symbol') || '').slice(0, 60)),
+    'GET /research/risk': ({ query }) => {
+      const account = accountOf(query), days = Number(query.get('days'));
+      if (!Number.isInteger(days) || days < 1 || days > 36500) fail('Enter a lookback of 1 to 36500 days');
+      const { result, trades } = portfolio.auditLots(account);
+      return risk(store, clock, portfolio.overview(account).holdings, result, days, trades);
+    },
+    ...personalRoutes(app),
+    'GET /companion/day': ({ query }) => marketDay(store, clock, query.get('date'), portfolio.overview(null).holdings),
+    'GET /companion/positions': ({ query }) => {
+      const account = accountOf(query), { result, trades } = portfolio.auditLots(account);
+      const current = store.doc('rankingHistory', 'latest');
+      const groups = new Map(current ? app.ranking.snapshot(current.run).rows.map(row => [row.id, row.group]) : []);
+      return positions(result, portfolio.overview(account), groups, trades);
+    },
     'GET /ranking': () => app.ranking.view(),
+    'GET /ranking/observations': ({ query }) => observations(store, clock, query.get('start') ?? clock.today()),
+    'GET /ranking/snapshot': ({ query }) => app.ranking.snapshot(query.get('run') ?? ''),
     'GET /ranking/one': ({ query }) => app.ranking.one(query.get('key') ?? ''),
-    'POST /ranking/run': async () => { await app.ranking.run(); return app.ranking.view(); },
+    'POST /ranking/run': async () => { await app.ranking.run('Manual'); return app.ranking.view(); },
     'POST /ranking/weights': ({ body }) => { app.ranking.setWeights(body); return app.ranking.view(); },
     'GET /answers': () => app.answers.view(),
     'POST /answers': ({ body }) => app.answers.paste({ text: String(body.text ?? '').slice(0, 40_000), by: body.by, question: body.question }),

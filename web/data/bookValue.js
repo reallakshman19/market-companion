@@ -54,10 +54,11 @@ export function findNamed({ name, isin, kind }, { trades, sheet }) {
 export const shareOf = (symbol, { sheet, trades }) => ({ key: sheet.find(row => row.name === symbol && /_EQ\|/.test(row.code))?.code ?? trades.findLast(trade => trade.name === symbol && /_EQ\|/.test(trade.key))?.key ?? 'SYMBOL|' + symbol, name: symbol, asset: 'share' });
 
 /** A checked entry, or words for what is missing. */
+import { validDay } from '../../shared/rank/facts.js';
 export function readEntry({ act, what, qty, price, charges, day, account, bought = '' }, today) {
   const no = error => ({ error }), many = amountOf(qty), each = price === '' ? null : amountOf(price), extra = charges === '' ? null : amountOf(charges);
   if (!what?.key) return no('Choose what it is.'); if (!(many > 0) || many > 1e12) return no('Enter how much.'); if (act !== 'hold' && !(each > 0)) return no('Enter the price.'); if (each !== null && !(each >= 0 && each < 1e12)) return no('The price is not a number.'); if (Number.isNaN(extra) || extra < 0) return no('The charges are not a number.');
-  if (!/^\d{4}-\d\d-\d\d$/.test(day)) return no('Enter the date.'); if (day > today) return no('The date is in the future.');
+  if (!validDay(day)) return no('Enter the date.'); if (day > today) return no('The date is in the future.');
   return { trade: { kind: act, asset: what.asset, key: what.key, name: what.name, qty: many, price: each, charges: extra, day: dayNumber(day), account: String(account || 'Main').trim().slice(0, 40), bought, note: '', terms: null } };
 }
 export const cashOf = code => ({ key: 'CASH|' + code, name: `Cash, ${code}`, asset: 'cash' }), goldOf = karat => (karat === 'silver' ? { key: 'SILVER|999', name: 'Silver', asset: 'gold' } : { key: 'GOLD|' + karat, name: `Gold ${karat}K`, asset: 'gold' }), CURRENCY_NAMES = CURRENCIES;
