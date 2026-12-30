@@ -1,3 +1,4 @@
+import { cementScope } from '../../../shared/rank/cement.js';
 import { aluminiumScope } from '../../../shared/rank/aluminium.js';
 import React, { useState } from 'react';
 import { analyseCompany, analyseFiling, evidencePacket } from '../../../shared/rank/fundamentals.js';
@@ -63,6 +64,13 @@ function Findings({ report }) {
     <p>{report.period ? 'Period ending ' + report.period + ' · ' + report.basis + ' · ' + report.unit : 'No annual period in scope.'}</p>
     <p className="ms-note">{t.scope} Exports include source links and inputs, without portfolio quantities or a trade instruction.</p>
     {!!report.warnings.length && <ul className="mc-cautions">{report.warnings.map((x,i) => <li key={i}>{x}</li>)}</ul>}
+    {report.cement && <section aria-label="Cement evidence" className="mc-area">
+      <h3>{report.cement.scope} · {report.basis}</h3>
+      <div className="mc-reasons">{report.findings.filter(f=>f.group==='Cement operations').map(f=>
+        <div key={f.id}>{f.label}<br/><b>{format(f.value,f.unit)}</b></div>)}</div>
+      <p>These ratios spread company totals over tonnes sold. Other businesses can affect them.
+        Open Cement operations below for formulas and dated sources.</p>
+    </section>}
     {report.aluminium && <section aria-label="Aluminium evidence" className="mc-area">
       <h3>{report.aluminium.scope} · {report.aluminium.measure}</h3>
       <div className="mc-reasons">{report.findings.filter(f=>f.group==='Aluminium operations').map(f=>
@@ -110,6 +118,18 @@ function Columns() {
     </div>
   </>;
 }
+function CementInput({about}) {
+  const spec=cementScope(about);
+  if (!spec) return null;
+  return <details className="mc-area"><summary>Add cement disclosures</summary>
+    <p>Use {spec.basis} INR crore. Attach <b>cement</b> to each March annual row.
+      Use the same filing for both years, including its comparative figures. Cite statement and volume pages in location.</p>
+    <pre>{JSON.stringify({scope:spec.scope,volumeMt:null,powerFuel:null,freight:null},null,2)}</pre>
+    <p>Enter sales volume in million tonnes (lakh tonnes ÷ 10), power and fuel, and freight and forwarding.
+      Use audited operating revenue for sales. Exclude separately reported credits. Leave missing amounts blank or null.</p>
+  </details>;
+}
+
 function AluminiumInput({about}) {
   const scope=aluminiumScope(about);
   if (!scope) return null;
@@ -154,6 +174,7 @@ function Panel({ company }) {
     {mode === 'feed' ? feed() : <>
       <form key={mode} onSubmit={show} onChange={reset}>
         {mode === 'columns' ? <Columns/> : <p>Use one basis and unit. Include releases as separate annual rows, with the actual publication date for each comparative. A close must have the same currency and share basis as annual basic EPS.</p>}
+        {mode==='json' && <CementInput about={company.about}/>}
         {mode==='json' && <AluminiumInput about={company.about}/>}
         {mode==='json' && isSteel(company.about) && <div className="mc-area">
           <label>Steel cycle history<select name="steelYears">

@@ -1,3 +1,4 @@
+import { addCement } from './cement.js';
 import { addAluminium } from './aluminium.js';
 import { addSteel } from './steelCycle.js';
 import { annual } from './valuationStudy.js';
@@ -121,7 +122,15 @@ function calculate(snapshot) {
     feed:snapshot.coverage, period:a?.end, facts, findings, missing, warnings, coverage };
   if (snapshot.steelRows) addSteel(report,snapshot);
   addAluminium(report,snapshot);
+  addCement(report,snapshot);
   const reading=thesis(report);
+  if (report.cement) {
+    const drivers=report.findings.filter(x=>x.group==='Cement operations');
+    if (drivers.length) reading.revisit.push({
+      text:'Compare dispatches, revenue and costs per tonne. Check acquisitions, other businesses and grants before attributing a change to price.',
+      evidence:drivers.map(x=>x.id),
+    });
+  }
   if (report.aluminium) {
     const changes=report.findings.filter(f=>['alMove','alPrice','alVolume'].includes(f.key));
     if (changes.length) reading.revisit.push({
