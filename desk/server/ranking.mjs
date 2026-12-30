@@ -4,7 +4,7 @@
  */
 import { ALONE, isAlone, isLender, kindOf, NO_VIEW, reviewWords } from '../../shared/rank/lenders.js';
 import { calculate, describeFacts } from '../../shared/rank/financial.js';
-import { closeInfo, freezeRun, snapshotOf } from './decisions.mjs';
+import { closeInfo, freezeRun, savedSide, snapshotOf } from './decisions.mjs';
 import { ends, PART_NAMES, rank, rate, rateFund, readWeights, START_WEIGHTS, STORED } from '../../shared/rank/formula.js';
 import { factName, factNumber, validDay, FIGURES, HAPPENINGS, pageOf, readFacts } from '../../shared/rank/facts.js';
 import { lookUpWords, toLookUp } from '../../shared/rank/lookup.js';
@@ -121,7 +121,7 @@ export function createRanking({ store, clock, live, symbols, history, companies,
     invalidate() { current = null; work.old = true; },
     snapshot: run => snapshotOf(store, run),
     run: async (trigger) => { const { rows } = await run(typeof trigger === 'string' ? trigger : 'Scheduled'); return `${rows.filter(row => row.ranked).length} of ${rows.length} companies ranked`; }, takeFacts, addFact, trust, weights, stop() { clearTimeout(again); },
-    /** True when a held bank below the line is up for review instead of a sale, so that the rules for assistants say so. */
+    /** True when a held bank or lender below the line is up for review instead of a sale, so that the rules for assistants say so. */
     reviews: () => store.doc('rank', 'sectors')?.on === true,
     unsent: () => factRows().filter(row => !row.sent).map(({ sent: _, of: __, ...row }) => row), sent(ids) { store.together(() => { for (const id of ids) store.run('UPDATE facts SET sent=1 WHERE id=?', id); }); },
     setWeights(said) { const next = readWeights(said); if (!STORED.some(part => next[part] > 0)) refuse('At least one part needs points'); store.putDoc('rank', 'weights', next); work.old = true; onChange(); return next; },
@@ -142,7 +142,7 @@ export function createRanking({ store, clock, live, symbols, history, companies,
       }
       const reason = row.noView ? 'It gets ' + row.noView : !row.ranked ? 'Below evidence threshold ' + current.weights.ranked + '%' :
         version.buy.some(item => item.key === id) ? 'Eligible for the saved top group' :
-        row.review ? 'Held bank below the ' + version.floor + ' point line, so up for review and no sale' :
+        row.review ? (row.kind === 'lender' ? 'Held non-bank lender' : 'Held bank') + ' below the ' + version.floor + ' point line, so up for review and no sale' :
         version.sell.some(item => item.key === id) ? 'Held and below the review threshold' :
         row.total < version.floor ? 'Below the ' + version.floor + ' point threshold' : row.blocked ? 'Kept out of the top group by the safety check' : 'Outside the selected group by place';
       const research = describeFacts(factRows().filter(r => r.of === row.isin), x, key => store.doc('factOrigin', key));
@@ -152,12 +152,12 @@ export function createRanking({ store, clock, live, symbols, history, companies,
     async known(name, asked, cited = null) {
       const latest = await now(), past = cited && cited !== current.run ? savedRun(cited) : null, { rows, funds, inputs, weights: said } = past ?? latest, of = idOf({ name, isin: '' }), id = of?.startsWith('FUND|') ? of : symbols.byIsin(of)?.key, row = rows.find(each => each.id === id), fund = row ? null : funds.find(each => each.id === id), own = row ?? fund; if (!own) return { known: false };
       const x = inputs.get(id), item = past ? [] : portfolio.overview(null).holdings.filter(each => each.key === id), total = portfolio.overview(null).totals.value, facts = factRows().filter(fact => fact.of === (x?.isin ?? id)), told = x?.tone?.rows ?? [], heard = x?.announced?.rows ?? [];
-      const selected = ends(rows, new Set(rows.filter(r => r.held).map(r => r.id)), said);
+      // A cited run keeps its original decisions across policy changes.
+      const info = past ?? store.doc('rankRun', current.run);
       const accepted = new Set([...Object.values(x?.facts ?? {}), ...(x?.web ?? [])].map(f => f.id));
       const evidence = past ? evidenceOf(x) : facts.filter(f => accepted.has(f.id));
-      const info = past ?? store.doc('rankRun', current.run);
       return { known: true, key: id, symbol: own.symbol, fund: Boolean(fund), ranked: own.ranked, held: own.held, place: own.place ?? null,
-        reasons: [...own.good, ...own.bad, ...(own.review ? [own.review] : [])], run: info.run, knownOn: info.known, asked, evidence, eligible: fund ? null : ['buy', 'sell', 'review'].find(side => selected[side].some(r => r.id === id)) ?? 'none',
+        reasons: [...own.good, ...own.bad, ...(own.review ? [own.review] : [])], run: info.run, knownOn: info.known, asked, evidence, eligible: fund ? null : savedSide(info, id),
         stored: row ? row.stored : null, total: own.total, webs: row ? [row.web] : [], sell: said.sell,
         ids: new Set([...accepted, ...told.map(story => story.id), ...heard.map(each => each.id).filter(Boolean)]),
         points: [own.total, own.data, ...Object.values(own.parts ?? {}), ...evidence.map(fact => HAPPENINGS[factName(fact.field)]).filter(Number.isFinite)],
@@ -167,7 +167,7 @@ export function createRanking({ store, clock, live, symbols, history, companies,
     },
     /** The tab Ranking: the best, everything held, and why something held has no place. Null until it was counted. */
     sheetRows() {
-      if (!current) return null; const line = row => ({ name: row.name, isin: row.isin ?? '', state: row.ranked ? 'ranked' : 'not ranked, too little data', place: row.place ?? '', total: row.total, data: row.data, held: row.held ? 'yes' : 'no', for: row.good.join('; '), against: row.bad.join('; '), why: [row.safety && 'Bank check: ' + row.safety.state, lookUpWords(row.wanted), 'Run ' + current.run].filter(Boolean).join(' · '), note: [row.review, row.note].filter(Boolean).join('. '), day: row.support ? row.support.closeDay ?? '' : row.navDay ?? '' });
+      if (!current) return null; const line = row => ({ name: row.name, isin: row.isin ?? '', state: row.ranked ? 'ranked' : 'not ranked, too little data', place: row.place ?? '', total: row.total, data: row.data, held: row.held ? 'yes' : 'no', for: row.good.join('; '), against: row.bad.join('; '), why: [row.kind === 'lender' ? 'No proven lender safety check' : row.safety && 'Bank check: ' + row.safety.state, lookUpWords(row.wanted), 'Run ' + current.run].filter(Boolean).join(' · '), note: [row.review, row.note].filter(Boolean).join('. '), day: row.support ? row.support.closeDay ?? '' : row.navDay ?? '' });
       // The best of those that lack data come along, so that an assistant knows where looking up is worth most.
       const worth = new Set(current.rows.filter(row => !row.ranked && !row.held && !row.recent && row.wanted.first.length).slice(0, WORTH).map(row => row.id)), kept = current.rows.filter(row => row.held || worth.has(row.id) || (row.place && row.place <= IN_SHEET)).map(row => (worth.has(row.id) ? { ...row, note: 'worth a look-up' } : row));
       return [...kept.sort((a, b) => Number(b.ranked) - Number(a.ranked) || Number(b.held) - Number(a.held)).map(row => ({ ...line(row), ...(row.noView && { state: 'not ranked, ' + NO_VIEW[row.kind] }), kind: 'share', stored: row.stored, web: row.web, ...row.parts })), ...current.funds.map(row => ({ ...line(row), kind: 'fund' }))];

@@ -86,14 +86,17 @@ export function safetyOf(x) {
   if (gap) return { state: 'unchecked', words: `no buy yet: the safety check couldn't be made${gaps[0] ? ', with ' : '. '}${gap}`, missing, conflicts };
   return { state: 'clear', words: `the safety check found nothing, with net bad loans of ${say(x.nnpa)}% and total capital of ${say(x.capital)}% where it needs ${say(least)}%. That is no reason to buy`, missing, conflicts };
 }
-const FIRST = ['fails', 'unchecked', 'clear'];
+const priority = row => row.safety?.state === 'fails' ? 0 : row.safety?.state === 'unchecked' ? 1 : 2;
 /** The more serious first: a bank that fails the check, then one that couldn't be checked, then the fewest points. */
-export const byConcern = (a, b) => FIRST.indexOf(a.safety?.state) - FIRST.indexOf(b.safety?.state) || a.total - b.total;
+export const byConcern = (a, b) => priority(a) - priority(b) || a.total - b.total;
 /**
- * What a held bank below the owner's line says in place of a sale. Owner's decision of 30 December 2026: in the ten-year test 163 of 210
- * such scores had no trouble within two years, so few points alone are a reason to look again and no reason to sell.
+ * What a held bank or other lender below the owner's line says in place of a sale. Owner's decision of 30 December 2026: in the ten-year test 163 of 210
+ * bank reviews and 126 of 136 non-bank lender reviews had no trouble within two years.
  */
 export function reviewWords({ total, safety }, line) {
+  if (safety.state === 'none') {
+    return `Review this lender. It has ${total} points, below your line of ${line}. No safety check is proven for non-bank lenders`;
+  }
   const words = safety.words.replace(/^no buy(?: yet)?: /, '').replace(/\. That is no reason to buy$/, ''), points = `${total} points, and your line is ${line}`;
   if (safety.state === 'fails') return `Review this one first: ${words}. It has ${points}`;
   if (safety.state === 'unchecked') return `Review, and complete the safety check first: ${words}. It has ${points}`;

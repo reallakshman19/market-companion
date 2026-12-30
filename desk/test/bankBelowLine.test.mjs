@@ -1,4 +1,4 @@
-/** A held bank below the owner's line is up for review and no sale. Every other company, and every bank while the switch is off, as before. */
+/** A held bank or lender below the owner's line is up for review and no sale. Every other company, and every bank while the switch is off, as before. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checkAnswer, readPasted } from '../../shared/rank/answers.js';
@@ -15,9 +15,9 @@ const x = { money: true, sales3y: 6, profit3y: 6, roe: 10, roa: 0.9, nnpa: 0.5, 
 const ids = list => list.map(row => row.id), sides = (list, said, held = ids(list)) => Object.fromEntries(Object.entries(ends(rank(list, said), new Set(held), said)).map(([name, rows]) => [name, ids(rows)]));
 const one = (id, kind, more = {}) => ({ ...x, id, symbol: id.toUpperCase(), ...(kind && { kind }), ...more });
 
-test('a bank is reviewed, another lender and a company are sold, and without the switch nothing changes', () => {
+test('banks and other lenders go to review, a company stays on the sell list, and without the switch nothing changes', () => {
   assert.deepEqual(sides([one('bank', 'bank')]), { buy: [], sell: [], review: ['bank'] });
-  assert.deepEqual(sides([one('nbfc', 'lender')]), { buy: [], sell: ['nbfc'], review: [] });
+  assert.deepEqual(sides([one('nbfc', 'lender')]), { buy: [], sell: [], review: ['nbfc'] });
   assert.deepEqual(sides([one('works', 'company')]), { buy: [], sell: ['works'], review: [] });
   assert.deepEqual(sides([one('bank')]), { buy: [], sell: ['bank'], review: [] }, 'switched off');
   assert.deepEqual(sides([one('bank', 'bank')], {}, []), { buy: [], sell: [], review: [] }, 'not held');
@@ -37,10 +37,10 @@ test('the more serious review comes first, and says so', () => {
   assert.equal(gap, 'Review, and complete the safety check first: the safety check couldn\'t be made, with no figure of its own, or only an old one, for total capital. It has 48 points, and your line is 55');
   assert.equal(clear, 'Review, no sale on points alone: 48 points, and your line is 55. The safety check found nothing, with net bad loans of 0.5% and total capital of 16% where it needs 11.5%');
 });
-test('an answer: review passes for such a bank, sell doesn\'t, and review is no word for anything else', () => {
+test('an answer: review passes for an eligible lender, sell doesn\'t, and review is no word for anything else', () => {
   const known = { known: true, ranked: true, held: true, stored: 33, total: 48, webs: [15], sell: 55, place: 9, points: [], texts: [], ids: new Set(), run: 'r1', evidence: [], reasons: ['up', 'down'] };
   const said = { side: 'review', points: 48, stored: 33, web: 15, for: 'up', against: 'down', rows: 'Run r1' }, why = (side, eligible) => checkAnswer({ ...said, side }, { ...known, eligible }).problems.join('|');
-  assert.equal(why('review', 'review'), ''); assert.equal(why('sell', 'review'), 'says sell, but a bank you hold below your line is up for review'); assert.match(why('buy', 'review'), /shortlist/);
+  assert.equal(why('review', 'review'), ''); assert.equal(why('sell', 'review'), 'says sell, but a bank or other lender you hold below your line is up for review'); assert.match(why('buy', 'review'), /shortlist/);
   assert.equal(why('sell', 'sell'), ''); for (const eligible of ['sell', 'buy', 'none']) assert.match(why('review', eligible), /shortlist.*doesn't say buy or sell/);
   assert.equal(readPasted('review | SBIN | 48 | 33 | 15 | up | down | Run r1')[0].side, 'review');
   const kept = []; recordDecision({ doc: () => null, putDoc: (...row) => kept.push(row) }, { state: 'good', run: 'r1', key: 'k', side: 'review' }); assert.equal(kept.length, 0, 'a review has no direction to follow');

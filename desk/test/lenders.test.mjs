@@ -11,15 +11,20 @@ import { CLIENT, madeUpGoogle, SECRET } from './madeUpGoogle.mjs';
 import { program } from './program.mjs';
 
 const INFY = 'NSE_EQ|INE009A01021', SBIN = 'NSE_EQ|INE062A01020', growth = (from, to) => ((to / from) ** (1 / 3) - 1) * 100;
-/** Seven real lenders with what their results said at the time, and what the check says. Yes Bank and IndusInd show what it can't see. [name, figures, state, words]. */
+/** Seven historical examples. Check inputs are percentages in the original reporting basis. Yes Bank and IndusInd show what it can't see. [name, figures, state, words]. */
 const TRIAL = [
   ['Yes Bank, April 2018', { kind: 'bank', sales3y: growth(11572, 20267), profit3y: growth(2005, 4225), roe: 17.7, roa: 1.6, nnpa: 0.64, capital: 18.4, historicalFloor: 10.875, foundBad: 314.96, loanGrowth: 53.9 }, 'clear', /found nothing, .*That is no reason to buy$/],
   ['Lakshmi Vilas Bank, April 2017', { kind: 'bank', sales3y: growth(2187.54, 3349.42), profit3y: growth(59.65, 256.07), roe: 14.39, roa: 0.83, nnpa: 1.76, capital: 10.38, historicalFloor: 10.25 }, 'fails', /total capital of 10\.38%, and it needs 10\.25% with 1 point to spare$/],
   ['IndusInd Bank, April 2024', { kind: 'bank', sales3y: growth(29000, 45748), profit3y: growth(2836, 8950), roe: 15, roa: 1.84, nnpa: 0.57, capital: 17.23 }, 'clear', /found nothing/],
   ['ICICI Bank, May 2018', { kind: 'bank', sales3y: growth(49091, 54966), profit3y: growth(11175, 6777), roe: 7, roa: 0.87, nnpa: 4.77, capital: 18.42, historicalFloor: 10.98 }, 'fails', /^no buy: .* net bad loans of 4\.77%, and 3% is the most$/],
   ['HDFC Bank, April 2018', { kind: 'bank', sales3y: growth(48470, 80241), profit3y: growth(10216, 17487), roe: 18, roa: 1.93, nnpa: 0.4, capital: 14.8, historicalFloor: 11.025 }, 'clear', /found nothing/],
-  ['DHFL, April 2018', { kind: 'lender', sales3y: growth(5981.6, 10464.5), profit3y: growth(621.3, 1172.1), roe: 14.1, roa: 1.2, nnpa: 0.5, capital: 15.3 }, 'none', /^none is proven for finance companies that lend\./],
-  ['Bajaj Finance, May 2018', { kind: 'lender', sales3y: growth(5392, 13329), profit3y: growth(898, 2647), roe: 20, roa: 3.64, nnpa: 9, capital: 5 }, 'none', /^none is proven for finance companies that lend\./],
+  // DHFL. Angel Broking Q4 FY18, p. 1 (rounded NNPA), and CARE, 8 May 2018, p. 1.
+  // https://www.angelone.in/get-co-pdf/AngelBrokingResearch_DHFL%20Result%204QFY2018.pdf
+  // https://www.careratings.com/upload/CompanyFiles/PR/Dewan%20Housing%20Finance%20Corporation%20Ltd.-05-08-2018.pdf
+  ['DHFL, May 2018', { kind: 'lender', sales3y: growth(5981.6, 10464.5), profit3y: growth(621.3, 1172.1), roe: 14.1, roa: 1.2, nnpa: 0.5, capital: 15.29 }, 'none', /^none is proven for finance companies that lend\./],
+  // Bajaj Finance Q4 FY18, p. 12. Three-month overdue basis and total capital including Tier II.
+  // https://cms-assets.bajajfinserv.in/is/content/bajajfinance/ip-q4fy18-finalpdf?fmt=pdf&scl=1#page=12
+  ['Bajaj Finance, May 2018', { kind: 'lender', sales3y: growth(5392, 13329), profit3y: growth(898, 2647), roe: 20, roa: 3.64, nnpa: 0.38, capital: 24.71 }, 'none', /^none is proven for finance companies that lend\./],
 ];
 test('real lenders: the check gives and takes no points, and says what it found', () => {
   for (const [name, { kind, ...figures }, state, words] of TRIAL) {

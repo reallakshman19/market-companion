@@ -33,7 +33,7 @@ export function checkAnswer(row, x) {
   if (!x?.known) return { state: 'bad', figures: 0, problems: ['names no company or fund that the ranking has'] };
   if (x.knownOn && x.asked !== x.knownOn) problems.push('no matching dated ranking for this answer');
   if (!x.eligible && !x.fund && side === 'buy' && !(x.place >= 1 && x.place <= 3)) problems.push('outside the top three');
-  if (x.eligible === 'review' && side === 'sell') problems.push('says sell, but a bank you hold below your line is up for review');
+  if (x.eligible === 'review' && side === 'sell') problems.push('says sell, but a bank or other lender you hold below your line is up for review');
   else if (x.eligible && x.eligible !== side) problems.push('outside the saved shortlist');
   if (x.total !== undefined && points !== x.total) problems.push('total differs from this ranking');
   const run = citedRun(row.rows);
