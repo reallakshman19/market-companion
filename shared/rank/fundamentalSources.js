@@ -58,6 +58,10 @@ export function readFiling(about, input, today) {
     const clean = { end, published, basis, months, source, location };
     for (const key of Object.keys(row)) {
       if (['end','published','basis','months','source','location','symbol','isin','unit'].includes(key)) continue;
+      if (key==='aluminium') {
+        clean.aluminium=row.aluminium;
+        continue;
+      }
       if (!Object.hasOwn(fields, key)) throw Error('Unknown account line: ' + key);
       const n = row[key];
       if (n == null) continue;

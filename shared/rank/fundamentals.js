@@ -1,3 +1,4 @@
+import { addAluminium } from './aluminium.js';
 import { addSteel } from './steelCycle.js';
 import { annual } from './valuationStudy.js';
 import { fields, readFiling, readCache } from './fundamentalSources.js';
@@ -119,7 +120,15 @@ function calculate(snapshot) {
   const report = { version: 'fundamentals-v1', symbol, isin, asOf, basis, type, unit, origin:snapshot.origin,
     feed:snapshot.coverage, period:a?.end, facts, findings, missing, warnings, coverage };
   if (snapshot.steelRows) addSteel(report,snapshot);
+  addAluminium(report,snapshot);
   const reading=thesis(report);
+  if (report.aluminium) {
+    const changes=report.findings.filter(f=>['alMove','alPrice','alVolume'].includes(f.key));
+    if (changes.length) reading.revisit.push({
+      text:'Check the segment disclosure for the effects of volume, market prices and costs before attributing a change in profit.',
+      evidence:changes.map(f=>f.id),
+    });
+  }
   const gap=report.findings.find(x=>x.key==='steelGap');
   if (gap) reading.revisit.push({text:gap.value>0 ?
     'Would the valuation still look attractive if margins fell back to the historical median?' :
