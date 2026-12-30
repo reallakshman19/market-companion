@@ -47,7 +47,7 @@ export function Dossier({d,rules}){
   const valid=matched.filter(x=>matched.some(a=>a.id===x.anchor));
   return <details open className="research-lab">
     <summary>Daily research · {rows.length} shares · {rows.filter(x=>x.change.length).length} with declining metrics</summary>
-    <p role="status">{status} · Desk {d.day} · {d.book.filter(x=>!Number.isFinite(x.value)).length} unpriced holdings</p>
+    <p role="status">{status} · Desk {d.day} · {d.book.filter(x=>!Number.isFinite(x.value)).length} unpriced holdings · News from {d.dates??0} of 30 days</p>
     <label>Research issuer <select value={focus} onChange={e=>choose(e.target.value)}>
       <option value="">All shares</option>{rows.map(x=><option key={x.symbol}>{x.symbol}</option>)}</select></label>
     <label>Risk sessions <select value={n} onChange={e=>sessions(Number(e.target.value))}>{[21,63,126,252].map(x=><option key={x}>{x}</option>)}</select></label>

@@ -3,7 +3,7 @@
  * the price later come from this PC's own history, not from the assistant.
  */
 import crypto from 'node:crypto';
-import { checkAnswer, readPasted } from '../../shared/rank/answers.js';
+import { checkAnswer, citedRun, readPasted } from '../../shared/rank/answers.js';
 import { newId } from '../../shared/vault/format.js';
 import { follow, recordDecision } from './follow.mjs';
 import { validDay } from '../../shared/rank/facts.js';
@@ -13,9 +13,9 @@ const refuse = message => { throw Object.assign(new Error(message), { status: 40
 export function createAnswers({ store, clock, live, symbols, ranking, onChange = () => {}, log = () => {} }) {
   const textOf = row => JSON.stringify(['asked', 'by', 'question', 'name', 'side', 'points', 'stored', 'web', 'rows', 'for', 'against'].map(field => String(row[field] ?? '')));
   const all = () => store.docs('answer').map(({ savedAt: _, ...row }) => row);
-  /** Checked against what is known now. An answer comes a minute after it was given, so that is what the assistant saw. */
+  /** Checked against the ranking it names, which is what the assistant saw, however late the answer comes. Without a name, against today's. */
   async function check(row) {
-    const asked = validDay(row.asked) ? row.asked : '', x = await ranking.known(row.name, asked), verdict = checkAnswer(row, x);
+    const asked = validDay(row.asked) ? row.asked : '', x = await ranking.known(row.name, asked, citedRun(row.rows)), verdict = checkAnswer(row, x);
     if (!asked) { verdict.problems.push('missing or impossible answer date'); verdict.state = 'bad'; }
     const result = { ...row, asked, run: x?.run, key: x?.key ?? null, symbol: x?.symbol ?? clean(row.name, 80), ...verdict, checked: clock.now(), text: textOf(row) };
     return result;

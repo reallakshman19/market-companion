@@ -18,6 +18,8 @@ function hasRecord(figure, records, points) {
   if (figure.about.length) return records.some(record => (record.strict ? figure.about.every(name => record.about.includes(name)) : figure.about.some(name => record.about.includes(name))) && (!figure.percent || record.percent) && fits(figure, record.value));
   return records.some(record => (!figure.percent || record.percent) && fits(figure, record.value)) || (!figure.percent && points.some(value => fits(figure, value)));
 }
+/** The version of the ranking an answer was given on, from its cell "Rows used". */
+export const citedRun = text => /\bRun ([\w-]+)/i.exec(String(text ?? ''))?.[1] ?? null;
 /** Row numbers an answer names: facts, inbox, book and headlines. */
 export const citedIn = text => [...new Set([...String(text ?? '').matchAll(/\b[FIB]-[\w-]*\w|\bn[0-9a-f]{10}\b/g)].map(([id]) => id))];
 
@@ -33,7 +35,7 @@ export function checkAnswer(row, x) {
   if (!x.eligible && !x.fund && side === 'buy' && !(x.place >= 1 && x.place <= 3)) problems.push('outside the top three');
   if (x.eligible && x.eligible !== side) problems.push('outside the saved shortlist');
   if (x.total !== undefined && points !== x.total) problems.push('total differs from this ranking');
-  const run = /\bRun ([\w-]+)/i.exec(String(row.rows))?.[1];
+  const run = citedRun(row.rows);
   if (run && run !== x.run) problems.push('the cited ranking version differs');
   if (!['buy', 'sell'].includes(side)) problems.push('doesn\'t say buy or sell'); if (points === null) problems.push('gives no points');
   if (!x.fund && points !== null && stored !== null && web !== null && Math.abs(stored + web - points) > 0.01) problems.push(`${stored} and ${web} don't make ${points}`);
