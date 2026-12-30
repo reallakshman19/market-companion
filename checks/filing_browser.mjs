@@ -63,6 +63,39 @@ export async function checkFilings(page, go, app, shot) {
     assert.equal(await region.count(),0);
   }
   assert.equal(sectorFlag(),false);
+  results.push(await checkSteel(page,go,shot));
+  assert.equal(sectorFlag(),false);
   assert.equal(app.portfolio.trades().length,count);
   return results.join(' | ');
+}
+
+async function checkSteel(page,go,shot) {
+  const {tata}=await import('../desk/test/steelHistory.mjs');
+  const panel=page.locator('.mc-fundamentals');
+  const results=[];
+  await go('tab=invest&sub=stock&item='+encodeURIComponent('NSE_EQ|'+tata(2025,10).isin));
+  await panel.getByText('Fundamental analysis',{exact:true}).click();
+  const click = name=>panel.getByRole('button',{name,exact:true}).click();
+  await click('Paste filing JSON');
+  for (const [year,years,gap] of [[2022,7,'11.8730'],[2024,9,'-5.4607'],[2025,10,'-0.9329']]) {
+    const x=tata(year,years);
+    const entry=panel.locator('textarea');
+    await entry.fill(JSON.stringify({...x,steelYears:undefined}));
+    await panel.locator('select[name=steelYears]').selectOption(String(years));
+    assert.equal(await panel.getByRole('region',{name:'Steel history'}).count(),0);
+    await click('Analyse filing');
+    const history=panel.getByRole('region',{name:'Steel history'});
+    await history.getByText('Check annual figures and sources').click();
+    assert.equal(await history.locator('li a').count(),years);
+    assert.equal(await history.locator('li a').first().getAttribute('href'),x.annual.at(-1).source);
+    assert.ok((await history.innerText()).includes(String(Number(gap))+' pp'));
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+1),false);
+    const [download]=await Promise.all([page.waitForEvent('download'),click('Export AI evidence')]);
+    const saved=JSON.parse(await readFile(await download.path(),'utf8'));
+    assert.deepEqual(saved,await evidencePacket(analyseFiling(x,x,x.asOf)));
+    assert.equal(saved.report.findings.find(f=>f.key==='steelGap').value.toFixed(4),gap);
+    results.push([year,gap,saved.runId].join(' '));
+    await shot(page,'steel-'+year);
+  }
+  return 'Steel '+results.join(' / ');
 }

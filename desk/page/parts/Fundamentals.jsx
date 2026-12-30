@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { analyseCompany, analyseFiling, evidencePacket } from '../../../shared/rank/fundamentals.js';
+import { isSteel } from '../../../shared/rank/steelCycle.js';
 import { fields } from '../../../shared/rank/fundamentalSources.js';
 import { parseColumns } from '../../../shared/rank/filingTable.js';
 import './fundamentals.css';
@@ -17,6 +18,29 @@ function Reading({ title, points, report, empty }) {
       return <details key={id}><summary>{item.label} · {format(item.value,item.unit)}</summary>
         <ul>{(item.inputIds ?? [item.id]).map(ref => <Trace key={ref} input={report.facts.find(x => x.id === ref)}/>)}</ul></details>;
     })}</li>)}</ul> : <p>{empty}</p>}</div>;
+}
+function SteelHistory({ report }) {
+  const find = key => report.findings.find(f=>f.key===key);
+  const list = report.steel.ends.map(end => {
+    const fact = key => report.facts.find(x=>x.field===key && x.end===end);
+    const sales=fact('sales'), profit=fact('profit');
+    return {end,sales,profit};
+  });
+  return <section aria-label="Steel history" className="mc-area">
+    <h3>Steel cycle · {list.length} of {report.steel.years} annual periods</h3>
+    <div className="mc-reasons">
+      {['steelMargin','steelGap','steelLosses','steelUnit','netLeverage','pe','steelPB','free'].map(key=>{
+        const x=find(key);
+        return x && <div key={key}>{x.label}<br/><b>{format(x.value,x.unit)}</b></div>;
+      })}
+    </div>
+    <details><summary>Check annual figures and sources</summary>
+      <ul>{list.map(({end,sales,profit})=><li key={end}><a href={(profit||sales)?.source} target="_blank" rel="noreferrer">{end}</a>
+        {' · Sales '}{sales ? format(sales.value,sales.unit) : 'missing'}
+        {' · Profit '}{profit ? format(profit.value,profit.unit) : 'missing'}</li>)}</ul>
+    </details>
+    <p>Compare valuation with the margin gap and loss years. Open the calculations below for formulas and source rows.</p>
+  </section>;
 }
 function Findings({ report }) {
   const t = report.thesis;
@@ -38,6 +62,7 @@ function Findings({ report }) {
     <p>{report.period ? 'Period ending ' + report.period + ' · ' + report.basis + ' · ' + report.unit : 'No annual period in scope.'}</p>
     <p className="ms-note">{t.scope} Exports include source links and inputs, without portfolio quantities or a trade instruction.</p>
     {!!report.warnings.length && <ul className="mc-cautions">{report.warnings.map((x,i) => <li key={i}>{x}</li>)}</ul>}
+    {report.steel && <SteelHistory report={report}/>}
     <h3>Interpretation</h3>
     <div className="mc-reasons">
       <Reading title="Supporting evidence" points={t.supporting} report={report} empty="No supporting observation established."/>
@@ -89,6 +114,8 @@ function Panel({ company }) {
     try {
       const input = mode === 'json' ? JSON.parse(draft) :
         parseColumns(company.about, Object.fromEntries(new FormData(e.currentTarget)), draft);
+      const years = new FormData(e.currentTarget).get('steelYears');
+      if (years && input) input.steelYears = Number(years);
       setAnswer(analyseFiling(company.about, input, company.researchDay));
     } catch (err) { setError(err.message); }
   }
@@ -106,10 +133,17 @@ function Panel({ company }) {
     {mode === 'feed' ? feed() : <>
       <form key={mode} onSubmit={show} onChange={reset}>
         {mode === 'columns' ? <Columns/> : <p>Use one basis and unit. Include releases as separate annual rows, with the actual publication date for each comparative. A close must have the same currency and share basis as annual basic EPS.</p>}
+        {mode==='json' && isSteel(company.about) && <div className="mc-area">
+          <label>Steel cycle history<select name="steelYears">
+            <option value="">Use filing setting if supplied</option>
+            {[7,8,9,10].map(n=><option key={n} value={n}>{n} years</option>)}
+          </select></label>
+          <p>Enter consecutive March years of consolidated sales and profit in INR crore. Include losses. Add deliveriesMt, reported ebitda and netDebt for operating measures. For price to book, enter ownerEquity, ordinaryShares as a count and a matching quote. Check for share splits.</p>
+        </div>}
         <details><summary>Input format and field names</summary>
           {mode === 'json' && <pre>{JSON.stringify({symbol:company.about.symbol,isin:company.about.isin,asOf:'YYYY-MM-DD',basis:'consolidated or standalone',unit:'INR crore or USD million',kind:'company, bank or lender',annual:[{end:'YYYY-MM-DD',months:12,published:'YYYY-MM-DD',source:'HTTPS filing address',location:'page or table',sales:null,profit:null}],quote:{isin:company.about.isin,price:null,day:'YYYY-MM-DD',source:'HTTPS filing address',currency:'INR or USD',epsEnd:'YYYY-MM-DD'}},null,2)}</pre>}
           <p>{mode === 'json' ? 'Omit quote if unavailable. Replace blank numeric fields or omit them.' : 'Paste field name, current and prior value from three spreadsheet columns, separated by tabs. No heading or thousands separators.'}</p>
-          <ul>{Object.entries(fields).map(([k,label])=><li key={k}><b>{k}</b> · {label}</li>)}</ul>
+          <ul>{Object.entries(fields).filter(([k])=>!['ordinaryShares','ownerEquity','deliveriesMt'].includes(k) || (mode==='json' && isSteel(company.about))).map(([k,label])=><li key={k}><b>{k}</b> · {label}</li>)}</ul>
         </details>
         <label>{mode==='json' ? 'Filing JSON' : 'Account lines (field, current, prior)'}
           <textarea rows={6} required value={draft} onChange={e=>setDraft(e.target.value)} spellCheck="false"/></label>

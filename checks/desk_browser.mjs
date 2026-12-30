@@ -51,9 +51,9 @@ function fillPortfolio(app) {
 }
 
 /** One running Market_Desk with its own empty folder. */
-async function program({ token = true } = {}) {
+async function program({ token = true, filingShare } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'market-b-page-')), places = paths(home), began = Date.now(), now = () => START + Date.now() - began;
-  const market = madeUpMarket({ token: TOKEN, now }), tokens = createTokenBox({ folder: places.secrets, now }), log = [], google = madeUpGoogle(), broker = madeUpBroker();
+  const market = madeUpMarket({ token: TOKEN, now, filingShare }), tokens = createTokenBox({ folder: places.secrets, now }), log = [], google = madeUpGoogle(), broker = madeUpBroker();
   if (token) tokens.save(TOKEN);
   const fetchImpl = (address, options) => (new URL(address).host === 'api.kite.trade' ? broker.fetchImpl(address, options) : /googleapis\.com$/.test(new URL(address).host) ? google.fetchImpl(address, options) : market.fetchImpl(address, options)), googleKey = createGoogleKey({ folder: places.secrets, port: 4310, now, fetchImpl });
   const app = createApp({ paths: places, tokens, googleKey, now, fetchImpl, WebSocketImpl: market.WebSocketImpl, makeWorld: market.makeWorld, haste: 100, log: line => log.push(line) });
@@ -427,7 +427,11 @@ async function bare(browser, run) {
 
 if (!fs.existsSync(path.join(SITE, 'index.html'))) throw new Error('Run `npm run desk:build` first');
 const browser = SERVE ? null : await chromium.launch({ ...(process.env.MARKET_BROWSER_EXECUTABLE ? { executablePath: process.env.MARKET_BROWSER_EXECUTABLE } : {}) });
-const run = await program();
+// Only the view session needs the extra NSE identity. The ranking universe must remain unchanged elsewhere.
+const run = await program({ filingShare: {
+  segment:'NSE_EQ', exchange:'NSE', instrument_type:'EQ', instrument_key:'NSE_EQ|INE081A01020',
+  trading_symbol:'TATASTEEL', name:'Tata Steel', isin:'INE081A01020', lot_size:1,
+} });
 if (!ONLY || ONLY === 'views' || SERVE) fillPortfolio(run.app);
 if (SERVE) { console.log(run.link()); await new Promise(() => {}); }
 // Each has its own program, so all four can go at once. All programs are ready before the first window opens.
