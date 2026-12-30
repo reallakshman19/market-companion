@@ -18,14 +18,22 @@ const TRIAL = [
   ['IndusInd Bank, April 2024', { kind: 'bank', sales3y: growth(29000, 45748), profit3y: growth(2836, 8950), roe: 15, roa: 1.84, nnpa: 0.57, capital: 17.23 }, 'clear', /found nothing/],
   ['ICICI Bank, May 2018', { kind: 'bank', sales3y: growth(49091, 54966), profit3y: growth(11175, 6777), roe: 7, roa: 0.87, nnpa: 4.77, capital: 18.42, historicalFloor: 10.98 }, 'fails', /^no buy: .* net bad loans of 4\.77%, and 3% is the most$/],
   ['HDFC Bank, April 2018', { kind: 'bank', sales3y: growth(48470, 80241), profit3y: growth(10216, 17487), roe: 18, roa: 1.93, nnpa: 0.4, capital: 14.8, historicalFloor: 11.025 }, 'clear', /found nothing/],
-  ['DHFL, April 2018', { kind: 'lender', sales3y: growth(5981.6, 10464.5), profit3y: growth(621.3, 1172.1), roe: 14.1, roa: 1.2, nnpa: 0.5, capital: 15.3 }, 'none', /only tried on banks/],
-  ['Bajaj Finance, May 2018', { kind: 'lender', sales3y: growth(5392, 13329), profit3y: growth(898, 2647), roe: 20, roa: 3.64, nnpa: 9, capital: 5 }, 'none', /only tried on banks/],
+  ['DHFL, April 2018', { kind: 'lender', sales3y: growth(5981.6, 10464.5), profit3y: growth(621.3, 1172.1), roe: 14.1, roa: 1.2, nnpa: 0.5, capital: 15.3 }, 'none', /^none is proven for finance companies that lend\./],
+  ['Bajaj Finance, May 2018', { kind: 'lender', sales3y: growth(5392, 13329), profit3y: growth(898, 2647), roe: 20, roa: 3.64, nnpa: 9, capital: 5 }, 'none', /^none is proven for finance companies that lend\./],
 ];
 test('real lenders: the check gives and takes no points, and says what it found', () => {
   for (const [name, { kind, ...figures }, state, words] of TRIAL) {
     const old = rate({ ...figures, money: true }), { kind: _, safety, blocked, ...own } = rate({ ...figures, money: true, kind }), front = blocked ? [safety.words] : [];
     assert.deepEqual(own, { ...old, bad: [...front, ...old.bad] }, name + ': every point, measure and gap as before'); assert.equal(safety.state, state, name); assert.match(safety.words, words, name); assert.equal(blocked, state === 'fails', name);
   }
+});
+test('another lender: no check is claimed, nothing is blocked, and the bank\'s limits are not borrowed', () => {
+  const x = { id: 'a', symbol: 'AAA', money: true, sales3y: 15, profit3y: 18, roe: 17, roa: 1.9, pe: 10, peMiddle: 14, sectorPe: 14, pb: 2, pbMiddle: 3, close: 120, sma200: 100, month6: 0.2, high52: 122, atr: 2, announced: { points: 4, words: 'x' }, tone: { value: 0.5, count: 3 }, sectorTone: { value: 0.4 }, promotersChange: 0, foreignChange: 1 }, plain = rate(x);
+  for (const figures of [{}, { nnpa: 0.55, capital: 15.3 }, { nnpa: 42.7, capital: 13.54 }]) {
+    const row = rate({ ...x, ...figures, kind: 'lender' }); assert.deepEqual([row.total, row.ranked, row.blocked, row.safety.state, row.safety.missing.length], [plain.total, true, false, 'none', 0]);
+    assert.match(row.safety.words, /only 5 of the 10 .* most of its alarms were false$/); assert.doesNotMatch(row.safety.words, /found nothing|clear|pass|only tried on banks/); assert.deepEqual(row.bad, plain.bad);
+  }
+  assert.equal(ends(rank([{ ...x, nnpa: 42.7, kind: 'lender' }]), new Set()).buy.length, 1, 'no rule keeps it out, as none held up');
 });
 test('without a kind nothing counts differently, and a company or a missing view is told apart', () => {
   const x = { id: 'a', symbol: 'AAA', sales3y: 9, profit3y: 7, roce: 14, cashToProfit: 80, liabilityRatio: 50, roe: 14, roa: 1.2, pe: 20, sectorPe: 22, pb: 2, close: 100, sma200: 95 };

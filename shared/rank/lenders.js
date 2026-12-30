@@ -47,14 +47,20 @@ export function leastCapital(x) {
     : LARGEST[x.symbol] ?? (SMALL.has(x.symbol) || /small fin/i.test(x.name ?? '') ? 15 : 11.5);
   return there(x.capitalLeast) ? Math.max(floor, x.capitalLeast) : floor;
 }
+/**
+ * What another lender says in place of a check. On 30 December 2026 one was tried on 55 of them, failed ones included, in the yearly reviews of
+ * 2014 to 2024: two or more of five signs (leverage, thin earnings, a sprint in assets, dear funding, a falling share). It caught 6 of 19 reviews
+ * that trouble followed, at 5 of 10 lenders, with 40 false alarms, under the pass mark set before. At their last review before it, the bank check caught 4 of the 10, and not DHFL.
+ */
+export const NO_LENDER_CHECK = 'none is proven for finance companies that lend. The one tried on 55 of them warned of trouble at only 5 of the 10 that got into it, and most of its alarms were false';
 /** The two figures the check can't do without: field, and its name in the tab Facts. */
 export const CHECKED = Object.freeze({ nnpa: 'Net bad loans', capital: 'Total capital' });
 /**
  * { state, words, missing, conflicts }. 'fails' and 'unchecked' keep a bank from being a buy, and neither moves a point. 'clear' is only that nothing was
- * found: Yes Bank was clear before its trouble, like a quarter of those in the ten-year test. 'none': another lender, which the check was never tried on.
+ * found: Yes Bank was clear before its trouble, like a quarter of those in the ten-year test. 'none': another lender, for which no check is proven.
  */
 export function safetyOf(x) {
-  if (x.kind === 'lender') return { state: 'none', words: 'no safety check, because it was only tried on banks', missing: [], conflicts: [] };
+  if (x.kind === 'lender') return { state: 'none', words: NO_LENDER_CHECK, missing: [], conflicts: [] };
   if (x.kind !== 'bank') return null;
   // Where reports of the same day disagree, each of their figures is tried. They only matter when some would block the bank and others not.
   const pending = x.pendingSafety ?? [], told = field => pending.find(item => item.values && item.field === field)?.values, conflicts = [];
