@@ -35,9 +35,7 @@ const round = value => Math.round(value * 20) / 20;
 const dateOf = at => new Date(at + IST).toISOString().slice(0, 10);
 
 const letters = number => String.fromCharCode(65 + number % 26, 65 + Math.floor(number / 26) % 26, 65 + (number * 7) % 26);
-const shares = [...NAMES.map(([symbol, name, price, isin]) => ({ symbol, name, price, isin })), ...Array.from({ length: 594 }, (_, index) => ({ symbol: 'ZZ' + letters(index) + index, name: `Sample Company ${index}`, price: 20 + noise(seedOf('p' + index), 1) * 3000, isin: 'INE' + String(index).padStart(3, '0') + 'Z01010' })),
-  // A real instrument for the filing journey. Analysis never reads the simulation price.
-  {symbol:'TATASTEEL',name:'Tata Steel',price:153.01,isin:'INE081A01020'}]
+const shares = [...NAMES.map(([symbol, name, price, isin]) => ({ symbol, name, price, isin })), ...Array.from({ length: 595 }, (_, index) => ({ symbol: 'ZZ' + letters(index) + index, name: `Sample Company ${index}`, price: 20 + noise(seedOf('p' + index), 1) * 3000, isin: 'INE' + String(index).padStart(3, '0') + 'Z01010' }))]
   .map(row => ({ ...row, key: 'NSE_EQ|' + row.isin }));
 const indices = [['Nifty 50', 'NIFTY', 24000], ['Nifty Bank', 'BANKNIFTY', 60000], ['India VIX', 'INDIA VIX', 13], ['Nifty IT', 'NIFTY IT', 32000], ['Nifty Next 50', 'NIFTY NEXT 50', 70000]].map(([name, symbol, price]) => ({ key: 'NSE_INDEX|' + name, name, symbol, price }));
 /** Small firms, and what trades beside the shares: gold bonds, trusts, a government bond and a company's bond. */
@@ -104,7 +102,7 @@ const priceBase = new Map([...shares, ...small, ...papers, ...indices].map(row =
 
 /** AMFI's file: kinds and fund houses on lines of their own. */
 const amfiFile = () => ['Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date', ...fundList.flatMap(row => ['', `Open Ended Schemes(${row.schemeCategory})`, ' ', row.fundHouse, '', [row.schemeCode, row.isinGrowth ?? '-', row.isinDivReinvestment ?? '-', row.schemeName + ' at AMFI', '', '', navsOf(row.schemeCode, 1)[0].nav, '21-Dec-2026'].join(';')]), '999999;-;-;A fund that closed long ago;;;10.0000;02-Jan-2018', '999998;-;-;A fund without a value;;;N.A.;21-Dec-2026'].join('\r\n');
-export function madeUpMarket({ token, now }) {
+export function madeUpMarket({ token, now, filingShare }) {
   const closes = new Map();
   /** Daily closes that end at the base price yesterday. */
   function days(key) {
@@ -177,7 +175,7 @@ export function madeUpMarket({ token, now }) {
     // Like a real answer, it leaves the program a moment for everything else.
     await new Promise(resolve => { setImmediate(resolve); });
     if (broken) return broken;
-    if (hostname === 'assets.upstox.com') return new Response(zlib.gzipSync(JSON.stringify(pathname.endsWith('/NSE.json.gz') ? listing : pathname.endsWith('/MCX.json.gz') ? mcx : pathname.endsWith('/global.json.gz') ? worldSymbols : [])));
+    if (hostname === 'assets.upstox.com') return new Response(zlib.gzipSync(JSON.stringify(pathname.endsWith('/NSE.json.gz') ? (filingShare ? [...listing, filingShare] : listing) : pathname.endsWith('/MCX.json.gz') ? mcx : pathname.endsWith('/global.json.gz') ? worldSymbols : [])));
     if (hostname === 'api.upstox.com') {
       const history = /^\/v3\/historical-candle\/(?!intraday)([^/]+)\/(days|minutes)\/(\d+)\/([\d-]+)\/([\d-]+)$/.exec(pathname);
       if (history) {

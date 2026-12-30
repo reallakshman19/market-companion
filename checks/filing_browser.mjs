@@ -79,7 +79,7 @@ async function checkSteel(page,go,shot) {
   await click('Paste filing JSON');
   for (const [year,years,gap] of [[2022,7,'11.8730'],[2024,9,'-5.4607'],[2025,10,'-0.9329']]) {
     const x=tata(year,years);
-    const entry=panel.getByLabel('Filing JSON',{exact:true});
+    const entry=panel.locator('textarea');
     await entry.fill(JSON.stringify({...x,steelYears:undefined}));
     await panel.locator('select[name=steelYears]').selectOption(String(years));
     assert.equal(await panel.getByRole('region',{name:'Steel history'}).count(),0);
