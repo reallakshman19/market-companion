@@ -1,0 +1,60 @@
+{
+  "sha": "41b03913ae36528c37e9a28b24bc9976f19aba6d",
+  "siblings": [
+    {
+      "rfilename": ".gitattributes",
+      "blobId": "f78df3bfb43291872abf78496110e5856b24de73",
+      "size": 1622
+    },
+    {
+      "rfilename": "chat_template.jinja",
+      "blobId": "945efe1d21131a610bda2fa5b29fa0f61027139f",
+      "size": 7909
+    },
+    {
+      "rfilename": "config.json",
+      "blobId": "d3796dda1a53c6ca65ba68a2e7795a72d26f03e5",
+      "size": 2922
+    },
+    {
+      "rfilename": "genai_config.json",
+      "blobId": "66d1d60fc6feba98b5623add98b06e2ba777f3b8",
+      "size": 1679
+    },
+    {
+      "rfilename": "model.onnx",
+      "blobId": "d392b1eb38b60cd5f6e6c3fbc65f9b26a5db2c6b",
+      "size": 857411,
+      "lfs": {
+        "sha256": "438c10b9b1cc4e8b40d636d791e737a4504d6a7c33e73dbe9fe0059f58e73859",
+        "size": 857411,
+        "pointerSize": 131
+      }
+    },
+    {
+      "rfilename": "model.onnx.data",
+      "blobId": "4f1e041ec0a6649ed847ba68070a7af1f327f0c1",
+      "size": 7154368512,
+      "lfs": {
+        "sha256": "a94aca92bf4f759634274d710d331c05b27eba2e81797927c8d17fe343e4460b",
+        "size": 7154368512,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "tokenizer.json",
+      "blobId": "5520bfd2dd834ce386c1312c410fa71af56db5ad",
+      "size": 19989325,
+      "lfs": {
+        "sha256": "06b9509352d2af50381ab2247e083b80d32d5c0aba91c272ca9ff729b6a0e523",
+        "size": 19989325,
+        "pointerSize": 133
+      }
+    },
+    {
+      "rfilename": "tokenizer_config.json",
+      "blobId": "ab901d8dd18462b5a5243a09a182e68f7e37940b",
+      "size": 1157
+    }
+  ]
+}

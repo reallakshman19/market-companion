@@ -3,7 +3,7 @@ import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 
 const gunzip = promisify(zlib.gunzip);
-export const HOSTS = new Set(['api.upstox.com', 'assets.upstox.com', 'mcp.nseindia.in', 'api.mfapi.in', 'portal.amfiindia.com', 'ntfy.sh', 'raw.githubusercontent.com', 'nsearchives.nseindia.com']);
+export const HOSTS = new Set(['api.upstox.com', 'assets.upstox.com', 'mcp.nseindia.in', 'api.mfapi.in', 'portal.amfiindia.com', 'ntfy.sh', 'raw.githubusercontent.com', 'nsearchives.nseindia.com', 'nsearchives.nseindia.in', 'www.nseindia.in']);
 
 export class SourceError extends Error {
   constructor(message, { status = 0, code = '' } = {}) { super(message); this.name = 'SourceError'; this.status = status; this.code = code; }

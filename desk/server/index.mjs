@@ -1,5 +1,6 @@
 /** Starts Market_Desk. Run it with run_market_desk.bat or `npm run desk`. */
 import { spawn } from 'node:child_process';
+import { configuredResearch } from './reasoningConfig.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,11 +11,7 @@ if (major < 22 || (major === 22 && minor < 13)) {
   console.error(`Market_Desk needs Node 22.13 or newer. This PC has ${process.versions.node}. Get the LTS version from https://nodejs.org`);
   process.exit(1);
 }
-const { createApi } = await import('./api.mjs');
-const { createApp } = await import('./app.mjs');
-const { createGoogleKey } = await import('./vault.mjs');
 const { createAuth, createTokenBox, readPrivate, writePrivate } = await import('./auth.mjs');
-const { createServer, listen } = await import('./server.mjs');
 
 const port = Number(process.env.MARKET_B_PORT) || PORT;
 const paths = pathsOf(homeFolder());
@@ -43,6 +40,11 @@ if (running && readPrivate(linkFile)) {
   openBrowser(readPrivate(linkFile));
   setTimeout(() => process.exit(0), 500);
 } else {
+  // Check for a running instance before loading the research engine and PDF libraries.
+  const { createApi } = await import('./api.mjs');
+  const { createApp } = await import('./app.mjs');
+  const { createGoogleKey } = await import('./vault.mjs');
+  const { createServer, listen } = await import('./server.mjs');
   const tokens = createTokenBox({ folder: paths.secrets });
   if (fs.existsSync(paths.log) && fs.statSync(paths.log).size > 5 * 1024 * 1024) fs.renameSync(paths.log, paths.log + '.old');
   const log = text => {
@@ -51,7 +53,7 @@ if (running && readPrivate(linkFile)) {
     try { fs.appendFileSync(paths.log, line + '\n'); } catch { /* a full disk must not stop the program */ }
   };
   const auth = createAuth({ folder: paths.secrets, port });
-  let app; try { app = createApp({ paths, tokens, googleKey: createGoogleKey({ folder: paths.secrets, port }), log }); } catch (error) { log(error.code === 'full' ? error.message : 'Market_Desk could not start: ' + (error.stack ?? error)); process.exit(1); }
+  let app; try { app = createApp({ paths, tokens, research: process.env.MARKET_B_AI==='1'?configuredResearch():'verified', pilot: process.env.MARKET_B_EVIDENCE === '1', modelFile: process.env.MARKET_B_AI === '1' ? fileURLToPath(new URL('../../engine/analyze.py', import.meta.url)) : null, googleKey: createGoogleKey({ folder: paths.secrets, port }), log }); } catch (error) { log(error.code === 'full' ? error.message : 'Market_Desk could not start: ' + (error.stack ?? error)); process.exit(1); }
   const server = createServer({ app, api: createApi(app), auth, site: fileURLToPath(new URL('../dist', import.meta.url)), log });
   try { await listen(server, port); }
   catch (error) {

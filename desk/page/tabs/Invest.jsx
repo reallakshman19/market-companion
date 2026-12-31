@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Sources } from '../parts/Evidence.jsx';
 import { safeId, useData, useDoc, useDocs } from '../client.js';
 import { useMarketB } from '../context.js';
 import { alertAbout, encoded, isShare } from '../address.js';
@@ -24,7 +25,7 @@ const INVEST_CHART = { size: 'W', studies: ['sma50'], compare: null }, NO_CASE =
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const periodName = period => `${MONTH_NAMES[period % 100 - 1]} ${Math.floor(period / 100)}`;
 const periods = lines => [...new Set(Object.values(lines ?? {}).flatMap(values => Object.keys(values).map(Number)))].sort((a, b) => a - b);
-const NO_TOKEN = 'Company figures come from Upstox. Add your token in Data > Settings.';
+const NO_TOKEN = 'These additional figures require Upstox. Add your token in Data > Settings.';
 
 function Value({ company }) {
   const f = company.figures, yieldNow = f.dividends && f.eps && f.pe ? f.dividends / (f.eps * f.pe) * 100 : null;
@@ -53,11 +54,11 @@ function Accounts({ company }) {
   const value = (table, line, period) => source[table]?.[line]?.[period] ?? null;
   const rows = ROWS.map(([name, table, line]) => ({ key: name, name, ...Object.fromEntries(shown.map(period => [period, value(table, line, period)])) })).filter(row => shown.some(period => row[period] !== null));
   const columns = [{ id: 'name', label: 'Rs crore', kind: 'text', plain: true, get: row => row.name }, ...shown.map(period => ({ id: String(period), label: periodName(period), kind: 'number', get: row => row[period] })),
-    { id: 'change', label: quarterly ? 'Against the quarter before' : 'Last year', kind: 'change', get: row => { const [now, before] = [row[shown.at(-1)], row[shown.at(-2)]]; return now > 0 && before > 0 ? (now / before - 1) * 100 : null; } }];
+    { id: 'change', label: quarterly ? 'Against the quarter before' : 'Last year', kind: 'change', get: row => { const [now, before] = [row[shown.at(-1)], row[shown.at(-2)]]; const last = shown.at(-1); if (shown.at(-2) !== last - (quarterly ? (last % 100 === 3 ? 91 : 3) : 100)) return null; return now > 0 && before > 0 ? (now / before - 1) * 100 : null; } }];
   return <>
     <div className="mb-tools"><div className="ms-choice" role="group" aria-label="Period">{[[false, 'Years'], [true, 'Quarters']].map(([id, text]) => <button key={text} type="button" aria-pressed={quarterly === id} onClick={() => setQuarterly(id)}>{text}</button>)}</div><ExportButtons name={company.about.symbol + '-accounts'} columns={columns.map(column => ({ ...column, plain: false }))} rows={rows} /></div>
     <Table label="Accounts" columns={columns} rows={rows} />
-    <p className="ms-source">{company.incomeKind === 'standalone' ? 'The company alone.' : 'The whole group.'} Upstox, {company.incomeAt ? formatDay(new Date(company.incomeAt + 330 * 60_000).toISOString().slice(0, 10)) : ''}</p>
+    <p className="ms-source">{company.incomeKind === 'standalone' ? 'The company alone.' : 'The whole group.'} {company.incomeNSE ? 'NSE filings' : 'Upstox'}, {company.incomeAt ? formatDay(new Date(company.incomeAt + 330 * 60_000).toISOString().slice(0, 10)) : ''}</p>
   </>;
 }
 const OWNERS = [['promoters', 'Promoters'], ['fii', 'Foreign funds'], ['mutual_funds', 'Mutual funds'], ['other_dii', 'Other Indian institutions'], ['retail_and_other', 'Everyone else']];
@@ -82,14 +83,18 @@ const PEER_COLUMNS = [{ rule: 'PRICE' }, { rule: 'YEAR' }, { rule: 'YEAR3' }, { 
 function Stock({ item }) {
   const { groups, go } = useMarketB(), lists = useDocs('list'), [settings, keep] = useDoc('view', 'invest-chart', INVEST_CHART);
   const symbol = isShare(item) ? item : isShare(groups.A) ? groups.A : lists.flatMap(list => list.keys).find(isShare) ?? 'NSE_EQ|INE002A01018';
-  const state = useData('/company?key=' + encoded(symbol)), open = key => go({ tab: 'invest', sub: 'stock', item: key });
+  const state = useData('/company?key=' + encoded(symbol), { on: 'evidence' }), open = key => go({ tab: 'invest', sub: 'stock', item: key });
   const company = state.data?.key === symbol ? state.data : null;
+  // Quoted prices, history and broker lookups can be slow or down. Read saved receipts independently.
+  const pilot = useData('/evidence', { on: 'evidence', every: 60000 });
+  const packet = pilot.data?.rows.find(e => e.checked && 'NSE_EQ|' + e.isin === symbol);
   return <>
     <div className="mb-tools mb-bar"><SymbolHead symbol={symbol} /><Search only="shares" label="Find a share" placeholder="Find a share" onPick={found => open(found.key)} />
       <AddToList keys={[symbol]} /><button type="button" onClick={() => go({ tab: 'invest', sub: 'compare', item: symbol })}>Compare</button><button type="button" onClick={() => go(alertAbout({ scope: 'symbol', target: symbol, rule: 'CHANGE < -5', repeat: 'daily' }))}>Alert</button></div>
     {company?.problem && <p className="ms-quiet ms-warn" role="status">{company.problem}. Showing what is held.</p>}
     <div className="mb-halves"><Box title="Price since 2000, adjusted for splits and bonuses"><PriceChart tall symbol={symbol} settings={settings} onSettings={keep} /></Box>
       <Box title="Value"><Loaded state={{ ...state, data: company }} what="company figures">{data => (data.paper ? <Quiet>{data.paper}. Accounts and ratios exist for shares only.</Quiet> : data.figures?.pe || data.figures?.roce ? <Value company={data} /> : <Quiet>{data.hasToken ? 'Upstox has no ratios for this company.' : NO_TOKEN}</Quiet>)}</Loaded></Box></div>
+    <Sources packet={packet ?? company?.evidence} />
     {company && <>
       {!company.paper && <div className="mb-beside"><Box title="Accounts"><Accounts company={company} /></Box><Box title="Owners"><Owners company={company} /></Box></div>}
       <div className="mb-halves"><Box title={company.paper ? 'Payouts' : 'Dividends, bonuses and splits'} className="mb-short"><Table label="Company events" file={company.about.symbol + '-events'} columns={eventColumns(false)} rows={(company.actions ?? []).map((row, index) => ({ ...row, key: index })).reverse()} empty={company.paper ? 'NSE lists none for this one.' : 'NSE lists none for this share.'} /></Box>

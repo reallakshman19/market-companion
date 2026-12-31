@@ -1,2 +1,3 @@
 # Windows reads this file only with its own line ends.
 run_market_desk.bat text eol=crlf
+*.bat text eol=crlf

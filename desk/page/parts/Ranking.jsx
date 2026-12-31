@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Pilot } from './Evidence.jsx';
 import { reload, send, useData } from '../client.js';
 import { useMarketB } from '../context.js';
 import { formatDay, formatNumber, formatSigned, NONE } from '../format.js';
@@ -49,7 +50,7 @@ function View({ data }) {
   const columns = [{ id: 'place', label: 'Place', kind: 'number', digits: 0, get: row => row.place }, { id: 'symbol', label: 'Company', kind: 'text', get: row => row.symbol, title: 'Symbol' }, { id: 'total', label: 'Total', kind: 'number', digits: 0, get: row => row.total }, ...PARTS.map(name => ({ id: name, label: data.parts[name], kind: 'number', digits: 0, get: row => row.parts[name] })), { id: 'web', label: 'Web', kind: 'number', digits: 0, get: row => row.web }, { id: 'data', label: 'Data there', kind: 'percent', digits: 0, get: row => row.data }, { id: 'was', label: 'Place before', kind: 'number', digits: 0, get: row => row.was }, { id: 'held', label: 'I hold', kind: 'text', get: row => (row.held ? 'yes' : '') }];
   return <>
     <Box title="Ranking"><p>Your own formula, counted by this program from the close of {formatDay(data.day, now)}. It is arithmetic, not advice.</p><Facts items={[['With a place', formatNumber(ranked.length, 0)], ['Too little data', formatNumber(without.length, 0)], ['Company accounts', data.figures ? formatNumber(data.figures, 0) : 'none'], ['News', `${data.newsDays} of 30 days`], ['Announcements', data.announcedSince ? `since ${formatDay(new Date(data.announcedSince + 19_800_000).toISOString().slice(0, 10), now)}` : 'not read yet']]} />
-      {!data.figures && <p className="ms-note">Company accounts come from Upstox, and there is no token. Until then only companies whose figures are in the tab Facts get a place.</p>}
+      {!data.figures && <p className="ms-note">The ranking has no broker account metrics. Check Upstox access in Data. A completed calculation can still leave every company below the data threshold.</p>}
       <div className="mb-tools"><button type="button" disabled={busy} onClick={count}>{busy ? 'Counting' : 'Count again'}</button><button type="button" onClick={() => setAdding('')}>+ Add a fact</button></div></Box>
     <div className="mb-beside"><End title="Highest totals" rows={data.buy.map(id => by.get(id))} top onOpen={setOpen} empty={ranked.length ? `Nothing has ${data.weights.sell} points or more.` : 'No company has enough data yet.'} /><End title={`What you hold, below ${data.weights.sell}`} rows={data.sell.map(id => by.get(id))} onOpen={setOpen} empty={ranked.some(row => row.held) ? 'Nothing you hold is below the line.' : 'No company you hold has enough data yet.'} /></div>
     {waits.length > 0 && <Box title="Facts that wait for you"><ul className="mb-waits">{waits.map(item => <li key={item.id}><strong>{item.name}</strong>, {item.field}: {String(item.value)}. It {item.why}. <Page link={item.link}>Open the page</Page> <button type="button" onClick={() => send('/facts/trust', { id: item.id }).then(() => reload(PATH))}>It is right</button></li>)}</ul></Box>}
@@ -62,5 +63,5 @@ function View({ data }) {
 }
 export function Ranking() {
   const state = useData(PATH, { on: 'ranking' });
-  return <div className="ms-stack"><Loaded state={state} what="the ranking">{data => <View data={data} />}</Loaded></div>;
+  return <div className="ms-stack"><Pilot /><Loaded state={state} what="the ranking">{data => <View data={data} />}</Loaded></div>;
 }

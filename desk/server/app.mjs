@@ -7,6 +7,8 @@ import { METALS, metalChange, metalIn } from '../../web/data/metals.js';
 import { createAlerts } from './alerts.mjs';
 import { createBoard, STEPS } from './board.mjs';
 import { createBrief } from './brief.mjs';
+import { createIdeas } from './ideas.mjs';
+import { createEvidence, statementView } from './evidence.mjs';
 import { createCompanies } from './company.mjs';
 import { createExports } from './exports.mjs';
 import { createFundBook } from './fundBook.mjs';
@@ -48,7 +50,7 @@ const VALUE_INDICES = ['Nifty 50', 'Nifty Next 50', 'Nifty 500', 'Nifty Midcap 1
 const SECTORS = ['Nifty Bank', 'Nifty IT', 'Nifty Auto', 'Nifty Pharma', 'Nifty Healthcare', 'Nifty FMCG', 'Nifty Metal', 'Nifty Energy', 'Nifty Oil and Gas', 'Nifty Realty', 'Nifty Financial Services', 'Nifty PSU Bank', 'Nifty Private Bank', 'Nifty Media', 'Nifty Consumer Durables', 'Nifty Infra'];
 const MINUTE = 60_000, HELD = 'What this PC holds, with its date';
 
-export function createApp({ paths, tokens, googleKey = null, now = Date.now, fetchImpl = fetch, WebSocketImpl, wait, haste, describe, makeWorld = createWorld, log = () => {} }) {
+export function createApp({ paths, tokens, pilot = false, evidencePace, modelFile, research = true, infer, googleKey = null, now = Date.now, fetchImpl = fetch, WebSocketImpl, wait, haste, describe, makeWorld = createWorld, log = () => {} }) {
   const store = createStore(paths.database, { now });
   let holidays = new Map();
   const loadHolidays = () => { holidays = new Map(store.all('SELECT day,name FROM holidays').map(row => [dayText(row.day), row.name])); };
@@ -70,6 +72,13 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
   const contracts = createContracts({ store, clock, live }), portfolio = createPortfolio({ store, clock, symbols, live, history, funds, fundBook, companies, contracts, onBook: () => vault?.changed(), log });
   const vault = googleKey && createVault({ store, clock, symbols, key: googleKey, portfolio, live, docId, ranking: () => ranking, answers: () => answers, fetchImpl, log });
   const archive = createArchive({ store, clock, health, fetchImpl }), announcements = createAnnouncements({ store, clock, symbols, health, fetchImpl });
+  let ideas;
+  const evidence = pilot ? createEvidence({ store, clock, symbols, fetchImpl, pace: evidencePace, onChange: () => {
+    live.tell('evidence', {});
+    ideas?.trigger();
+  } }) : null;
+  if (evidence && modelFile) ideas = createIdeas({ store, clock, evidence, file: modelFile, research, fetchImpl, pace: evidencePace,
+    infer, notify: () => live.tell('ideas', {}), log });
   const ranking = createRanking({ store, clock, live, symbols, history, companies, portfolio, fundBook, archive, announcements, onChange: () => vault?.nudge(), log });
   const answers = createAnswers({ store, clock, live, symbols, ranking, onChange: () => vault?.nudge(), log });
   const kite = vault && createKite({ folder: paths.secrets, port: googleKey.port, clock, symbols, portfolio, vault, live, fetchImpl });
@@ -250,6 +259,7 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
       { id: 'events', label: 'Dividends, splits and bonuses', at: ['07:40'], days: 'all', long: true, ready: () => symbols.count() > 1_000, run: () => companies.fillActions([...new Set([...listKeys(), ...order().slice(0, 700)])]) },
       { id: 'announcements', label: 'What companies tell NSE', at: ['08:12', '10:12', '12:12', '14:12', '16:12', '18:12', '20:12', '22:12'], days: 'all', ready: () => symbols.count() > 1_000, run: announcements.refresh },
       { id: 'archive', label: 'News archive', at: ['06:20', '12:20', '16:20', '21:40'], days: 'all', run: archive.refresh },
+      ...(evidence ? [{ id: 'evidence', label: 'NSE financial statements and closes (8 companies)', at: ['16:15', '22:05'], days: 'all', long: true, ready: evidence.mapped, run: evidence.run }] : []),
       { id: 'ranking', label: 'Ranking', at: ['16:40', '22:20'], days: 'all', ready: () => symbols.count() > 1_000, run: ranking.run },
       { id: 'share-news', label: 'News on your shares', at: ['08:40', '11:00', '13:00', '15:00', '18:00'], days: 'all', ready: hasToken, run: saveShareNews },
       { id: 'rates-past', label: 'Currency rates since 1999', at: ['03:30'], days: 'all', run: () => world.loadLongHistory() },
@@ -300,11 +310,13 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
       const state = world.read(id) ?? {}, names = [...new Set((world.sourcesOf?.(id) ?? []).map(source => source.label.replace(', second route', '')))], at = names.indexOf(state.sourceLabel?.replace(', second route', ''));
       return line(what, [...names, HELD], state.failures && state.value ? names.length : Math.max(0, at), state.failures ? state.error ?? 'no answer' : null);
     };
+    const readyCount = evidence?.list().filter(e => e.ready).length;
     const funds_ = sources.get('mfapi')?.error ? (!sources.get('amfi')?.error && sources.get('amfi')?.ok > sources.get('mfapi').failed - 5 * MINUTE ? 1 : 2) : 0, past_ = history.from();
     return [
       line('Prices', [STEPS.upstox, 'NSE\'s own service, a few minutes late', 'Price bars, only for what you follow', HELD], Math.max(0, Object.keys(STEPS).indexOf(info.step ?? (token === 'ready' ? 'upstox' : 'nse'))), token === 'ready' ? info.problem : info.step === 'nse' || !info.step ? noToken : info.problem),
       line('Daily price history', ['Upstox, no token needed', 'NSE\'s own service, two years', HELD], ['upstox', 'nse', 'held'].indexOf(past_.source), past_.problem),
-      line('Options, order book, company accounts, FII and DII', ['Upstox, with your token', HELD], token === 'ready' && !down('upstox') ? 0 : 1, noToken ?? down('upstox')),
+      ...(evidence ? [line('Pilot financial statements and closes', ['NSE filings and daily close file', HELD], readyCount === 8 ? 0 : 1, readyCount === 8 ? null : readyCount + ' of 8 current')] : []),
+      line('Options, order book, Upstox accounts, FII and DII', ['Upstox, with your token', HELD], token === 'ready' && !down('upstox') ? 0 : 1, noToken ?? down('upstox')),
       line('Index P/E', ['NSE\'s own service', HELD], down('nse') ? 1 : 0, down('nse')),
       line('Fund NAVs', ['MFapi', 'AMFI', HELD], funds_, funds_ ? down('mfapi') : null),
       world_('Currency', 'rates'), world_('Gold and silver', 'metal:XAU'), world_('Coins', 'crypto'), world_('News', 'news:pulse'),
@@ -312,10 +324,12 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
   }
 
   const app = {
-    store, clock, health, upstox, nse, live, symbols, history, board, scans, alerts, phone, past, options, funds, fundBook, companies, portfolio, contracts, vault, kite, mail, ranking, answers, archive, announcements, googleKey, exports, shared, newer, world, jobs, tokens, paths, log,
+    store, clock, health, upstox, nse, live, symbols, history, board, scans, alerts, phone, past, options, funds, fundBook, companies, portfolio, contracts, vault, kite, mail, ranking, answers, archive, announcements, googleKey, exports, shared, newer, world, jobs, evidence, ideas, tokens, paths, log,
     keepLists, knowNames, runBoard, backup, clean, fill,
     start() {
-      live.start(); world.start(); jobs.start(); vault?.start(); mail?.start();
+      live.start(); world.start(); jobs.start();
+      if (ideas && !evidence.busy() && evidence.list().every(e => e.ready)) ideas.trigger();
+      vault?.start(); mail?.start();
       every(5_000, async () => { const fresh = first; await runBoard(); if (fresh && !first) await board.fillRange(); }, 'Prices');
       every(10_000, async () => { if (!first) await board.fillNew(); }, 'New symbols');
       every(20_000, async () => { if (hasToken() && ['open', 'auction', 'late'].includes(clock.session().phase)) await options.snapKept(); }, 'Options');
@@ -325,7 +339,7 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
     },
     async stop() {
       for (const timer of timers) { clearInterval(timer); clearTimeout(timer); }
-      vault?.end(); mail?.end(); ranking.stop(); timers.clear(); jobs.stop(); history.stopBackground(); companies.stop(); phone.stop(); world.stop(); await past.stop(); live.stop();
+      vault?.end(); mail?.end(); ranking.stop(); timers.clear(); jobs.stop(); history.stopBackground(); companies.stop(); phone.stop(); world.stop(); await ideas?.stop(); await past.stop(); await evidence?.stop(); live.stop();
       for (const [what, work] of [['Source times', health.save], ['Last prices', live.saveBook], ['The database', store.close]]) { try { work(); } catch (error) { log(`${what} at the end: ${error.message}`); } }
     },
     /** Day figures and price levels for one symbol. */
@@ -358,7 +372,8 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
       const figures = companies.count(share) ?? null, parts = companies.partsOf(share.isin), prices = companies.pricesOf(key), book_ = bookOf(parts.balance);
       const latest = prices.at(-1)?.c, now_ = (each, held) => (each > 0 && latest ? latest / each : held);
       const valued = figures ? { pe: valuedAt(prices, now_(figures.eps, figures.pe), parts.income?.net_profit, figures.earned), pb: valuedAt(prices, now_(figures.book, figures.pb), book_, Object.entries(book_).sort((a, b) => b[0] - a[0])[0]?.[1]) } : { pe: [], pb: [] };
-      return { key, about: { symbol: share.symbol, name: share.name, isin: share.isin }, paper, hasToken: hasToken(), problem: problem?.message ?? null, figures, valued, ...parts, peers: (parts.peers ?? []).filter(peer => symbols.get(peer)) };
+      const packet = evidence?.view(share.isin);
+      return { key, about: { symbol: share.symbol, name: share.name, isin: share.isin }, paper, hasToken: hasToken(), problem: problem?.message ?? null, figures, valued, ...parts, evidence: packet, ...statementView(packet, parts), peers: (parts.peers ?? []).filter(peer => symbols.get(peer)) };
     },
     /** The newest quarterly results of your own shares, or of every share whose figures are held. */
     results(all = false) {
@@ -390,6 +405,7 @@ export function createApp({ paths, tokens, googleKey = null, now = Date.now, fet
     restore(name) {
       if (!app.backups().some(item => item.name === name)) throw Object.assign(new Error('That backup no longer exists'), { status: 404 });
       store.restore(path.join(paths.backups, name));
+      ideas?.trigger();
       loadHolidays(); symbols.load(); history.forgetAll(); companies.reload(); fundBook.forget(); keepLists(); portfolio.changed(); alerts.load(); newsRow = lastNews();
     },
   };
