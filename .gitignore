@@ -4,3 +4,6 @@ dist/
 .env*
 desk/packaged.json
 artifacts/
+engine/thesis/venv/
+engine/thesis/model/
+engine/thesis/__pycache__/

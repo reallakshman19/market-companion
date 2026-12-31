@@ -44,3 +44,17 @@ A source shows an error    Another one takes over by itself. Data > Sources
                            says which.
 Another PC                 Copy a file from Data > Backup into the backups
                            folder there, then restore it in Data > Backup.
+
+OPTIONAL EXPERIMENTAL RESEARCH
+
+The usual launcher leaves analysis off. Use run_evidence.bat for NSE
+evidence alone. To enable independent theses for eight IT companies,
+install Python 3.12 x64, then run setup_ai.bat once inside the extracted
+folder. Allow 15 GB free disk, 16 GB or more memory and about 10 GB of
+downloads from Hugging Face and PyPI. Initial setup may take a long time.
+Close any running Market Desk and launch run_ai.bat. See Invest > Ranking.
+The worker checks its model at startup and runs locally on CPU.
+
+Do not rely on these experimental assessments for investment decisions.
+The wider evaluation advanced none of 57 cases. Changing the order of
+answer options changed two decisions in a separate three-company check.

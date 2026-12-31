@@ -14,7 +14,8 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const FOLDER = 'Market-Desk';
 const STARTS = ['desk/server/index.mjs', 'desk/server/check.mjs', 'desk/prepare.mjs'];
 /** A change in one of these makes a new version. Changes elsewhere in the app don't, so nobody has to download it again for them. */
-const SOURCES = ['desk', 'run_market_desk.bat', 'shared', 'web', 'db-jobs/public/jobs/words', 'checks/pack_desk.mjs', 'vite.config.js', 'package.json', 'package-lock.json'];
+const ENGINE = ['manifest.json','qwen.json','prepare_cpu.py','inference.py','weights.py','embedding.py','requirements.txt'].map(n=>'engine/thesis/'+n);
+const SOURCES = [...ENGINE, 'setup_ai.bat', 'desk', 'run_ai.bat', 'run_evidence.bat', 'run_market_desk.bat', 'shared', 'web', 'db-jobs/public/jobs/words', 'checks/pack_desk.mjs', 'vite.config.js', 'package.json', 'package-lock.json'];
 const posix = file => file.replaceAll('\\', '/');
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
@@ -35,7 +36,7 @@ export function versionOf(root = ROOT) {
 }
 
 /** Code that the program shares with the page loads React, and the program opens the PDFs of mails itself, so these come along. Another library stops the packing. */
-const LIBRARIES = new Set(['react', 'unpdf']);
+const LIBRARIES = new Set(['react', 'unpdf', 'saxes']);
 /** The program's own files: everything its starting points lead to. */
 export function programFiles(root = ROOT, starts = STARTS) {
   const found = new Set(), libraries = new Set(), open = [...starts];
@@ -52,13 +53,14 @@ export function programFiles(root = ROOT, starts = STARTS) {
       open.push(path.posix.join(path.posix.dirname(file), name));
     }
   }
+  if (libraries.has('saxes')) libraries.add('xmlchars');
   return [...[...found].sort(), ...[...libraries].flatMap(name => filesIn(root, 'node_modules/' + name)).filter(file => !/\.development\.js$|\.md$|\.d\.mts$/.test(file) || /\/cjs\/react\.development\.js$/.test(file))];
 }
 
 /** The licences of the libraries that are built into the page. */
 function licences(root) {
   const { dependencies = {} } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')), parts = [];
-  for (const name of Object.keys(dependencies).sort()) {
+  for (const name of [...Object.keys(dependencies), 'xmlchars'].sort()) {
     const folder = path.join(root, 'node_modules', name); if (!fs.existsSync(folder)) continue;
     const { version, license } = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8'));
     const texts = fs.readdirSync(folder).filter(file => /^(?:licen[cs]e|notice)(?:\.|$)/i.test(file)).map(file => fs.readFileSync(path.join(folder, file), 'utf8').trim());
@@ -91,6 +93,14 @@ export function pack({ root = ROOT, out, now = new Date(), page = process.env.GI
   const id = versionOf(root), built = now.toISOString(), lines = text => Buffer.from(text.replace(/\r?\n/g, '\r\n'));
   const files = [
     ['START HERE.txt', lines(fs.readFileSync(path.join(root, 'desk/start-here.txt'), 'utf8'))],
+    ...ENGINE.map(file=>[file,fs.readFileSync(path.join(root,file))]),
+    ['setup_ai.bat', lines(fs.readFileSync(path.join(root,'setup_ai.bat'),'utf8'))],
+    ['run_ai.bat', lines(fs.readFileSync(path.join(root, 'run_ai.bat'), 'utf8'))],
+    ...['package.json', 'esm/index.js', 'esm/wasm/wllama.wasm', 'LICENCE'].map(file => {
+      const item = 'node_modules/@wllama/wllama/' + file;
+      return [item, fs.readFileSync(path.join(root, item))];
+    }),
+    ['run_evidence.bat', lines(fs.readFileSync(path.join(root, 'run_evidence.bat'), 'utf8'))],
     ['run_market_desk.bat', lines(fs.readFileSync(path.join(root, 'run_market_desk.bat'), 'utf8'))],
     ['package.json', Buffer.from(JSON.stringify({ name: 'market-desk', private: true, type: 'module' }, null, 2) + '\n')],
     ['desk/packaged.json', Buffer.from(JSON.stringify({ id, built, page }) + '\n')],

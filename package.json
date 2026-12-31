@@ -3,7 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "web": "vite",
     "web:build": "vite build",
@@ -20,11 +22,13 @@
     "test:desk:page": "node --disable-warning=ExperimentalWarning checks/desk_browser.mjs"
   },
   "dependencies": {
+    "@wllama/wllama": "4.1.0",
     "lightweight-charts": "5.4.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-grid-layout": "3.1.0",
     "react-router-dom": "^7.13.0",
+    "saxes": "6.0.0",
     "unpdf": "3.1.0"
   },
   "devDependencies": {

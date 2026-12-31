@@ -14,7 +14,8 @@ const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const withoutComments = text => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
 
 function resolve(from, target) {
-  const base = path.join(path.dirname(from), target);
+  // Import paths and the assertions below use forward slashes on every platform.
+  const base = path.posix.join(path.posix.dirname(from), target);
   return [base, base + '.js', base + '.jsx', base + '/index.js', base + '/index.jsx'].find(file => {
     try { return fs.statSync(path.join(ROOT, file)).isFile(); } catch { return false; }
   });
