@@ -1,0 +1,202 @@
+{
+  "revision": "review-2",
+  "status": "proposed_research_only",
+  "market": "NSE_EQ",
+  "currency": "INR",
+  "timezone": "Asia/Kolkata",
+  "horizonMonths": 12,
+  "publication": {
+    "rank": "within_complete_comparable_group",
+    "action": "withheld",
+    "confidencePct": null,
+    "autoTrade": false
+  },
+  "control": {
+    "id": "F34",
+    "columns": [
+      "salesYoY",
+      "profitYoY",
+      "opMargin",
+      "cashConversion",
+      "relativePE"
+    ],
+    "points": [6,7,6,0,15],
+    "zeroToFull": [
+      [0,20],
+      [0,20],
+      [10,25],
+      [40,100],
+      [1.5,0.7]
+    ],
+    "minimumOtherPeers": 2,
+    "otherRankPoints": {
+      "outlook": 0,
+      "events": 0,
+      "news": 0,
+      "trend": 0,
+      "risk": 0,
+      "modelJudgment": 0,
+      "memory": 0
+    },
+    "historicalTieBreak": "symbol_ascending"
+  },
+  "researchPct": {
+    "caseColumns": [
+      "commonSector",
+      "issuers"
+    ],
+    "named": [0,100],
+    "sector": [40,60],
+    "commonSector": {
+      "marketSeries": 35,
+      "regulation": 20,
+      "scenarios": 30,
+      "counterCase": 15
+    },
+    "issuerColumns": [
+      "financials",
+      "valuation",
+      "outlook",
+      "company",
+      "risk"
+    ],
+    "children": {
+      "financials": {
+        "sales": 20,
+        "profit": 25,
+        "margin": 25,
+        "cashAndBalance": 30
+      },
+      "valuation": {
+        "peerSet": 50,
+        "priceAndEPS": 30,
+        "sensitivity": 20
+      },
+      "outlook": {
+        "demand": 40,
+        "priceAndCosts": 35,
+        "regulation": 25
+      },
+      "company": {
+        "management": 40,
+        "execution": 35,
+        "announcements": 25
+      },
+      "risk": {
+        "contradictions": 40,
+        "stress": 35,
+        "changeTrigger": 25
+      }
+    },
+    "commonScenarioFractions": {
+      "reference": [1,3],
+      "higherInput": [1,3],
+      "lowerDemand": [1,3]
+    }
+  },
+  "profiles": {
+    "IT": {
+      "research": [20,20,15,25,20],
+      "trialPoints": [7,7,6,0,14]
+    },
+    "Pharma": {
+      "research": [20,15,15,20,30],
+      "trialPoints": [6,6,7,0,15]
+    },
+    "Consumer": {
+      "research": [20,25,20,20,15],
+      "trialPoints": [7,6,6,0,15]
+    },
+    "Autos": {
+      "research": [20,15,30,20,15],
+      "trialPoints": [6,6,8,0,14]
+    },
+    "Materials": {
+      "research": [20,15,30,15,20],
+      "trialPoints": [6,6,8,0,14]
+    },
+    "Power": {
+      "research": [25,15,20,15,25],
+      "trialPoints": [6,6,7,0,15]
+    },
+    "Energy.upstream": {
+      "research": [20,15,35,10,20],
+      "trialPoints": [5,6,8,0,15]
+    },
+    "Energy.refining": {
+      "research": [20,15,30,10,25],
+      "trialPoints": [5,6,8,0,15]
+    },
+    "Energy.pipe": {
+      "research": [20,15,25,15,25],
+      "trialPoints": [7,6,6,0,15]
+    },
+    "Energy.cityGas": {
+      "research": [20,15,30,15,20],
+      "trialPoints": [7,6,7,0,14]
+    },
+    "Energy.integrated": {
+      "research": [25,15,25,15,20],
+      "trialPoints": null
+    }
+  },
+  "trial": {
+    "id": "S34",
+    "enabled": false,
+    "allowScoreUse": false,
+    "maxMovedPoints": 2
+  },
+  "limits": {
+    "sectorDefaultK": 3,
+    "maxSectorK": 5,
+    "fetchAttempts": 2,
+    "fetchAttemptSeconds": 10,
+    "maxParallelFetch": 4,
+    "maxExtraLookupsPerIssuer": 3,
+    "maxExtraCommonLookups": 6,
+    "localAttempts": 1,
+    "localSeconds": 20,
+    "hostedAttemptsPerPacket": 2,
+    "hostedAttemptSeconds": 45,
+    "maxPacketsPerIssuer": 1,
+    "maxCommonPackets": 1,
+    "interactiveSeconds": 180,
+    "hostedDefault": "off",
+    "hostedIssuersPerRequest": 5,
+    "hostedAttemptsPerRequest": 12,
+    "hostedConcurrent": 2,
+    "hostedLimitsIncludeLinkedRevisions": true,
+    "hostedSpend": "require_authorized_ceiling_if_metered"
+  },
+  "authority": "illustrative_values_only_see_Policy.md",
+  "forward": {
+    "id": "F34-Q",
+    "enabled": false,
+    "target": "latest_ended_quarter_and_FY_at_cutoff",
+    "tieBreak": "ISIN_ascending",
+    "groupGate": "complete_approved_cohort"
+  },
+  "reservations": {
+    "named": "original_slots_then_explicit_children_first_alias_only",
+    "sector": "locked_effective_members",
+    "unused": "expire",
+    "linkedRevision": "carry_spend"
+  },
+  "sectorList": {
+    "type": "financial_research",
+    "requires": [
+      "dated_roster",
+      "reconciled_weights",
+      "all_members_ranked_or_structural_exclusion"
+    ],
+    "incomplete": "withhold_all_slots",
+    "scenarioImpact": "annotation_only",
+    "order": [
+      "group_round",
+      "eligible_group_weight_desc",
+      "group_id_asc",
+      "within_group_score_desc",
+      "ISIN_asc"
+    ]
+  }
+}
